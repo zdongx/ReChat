@@ -1,0 +1,8 @@
+# Copy this file to local.properties and fill in real values.
+# local.properties is git-ignored; never commit real API keys.
+# OpenRouter (OpenAI-compatible) example:
+MODEL_BASE_URL=https://openrouter.ai/api/v1
+MODEL_NAME=deepseek/deepseek-v4.1-flash-1214
+# Option A: put the key here (local only).
+MODEL_API_KEY=<your-openrouter-api-key>
+# Option B: leave MODEL_API_KEY empty and export OPENROUTER_API_KEY in the build environment.

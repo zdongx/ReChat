@@ -1,0 +1,316 @@
+package com.specktest.chat.ui.chat
+
+import com.specktest.chat.FakeChatRepository
+import com.specktest.chat.MainDispatcherRule
+import com.specktest.chat.NoopLogger
+import com.specktest.chat.domain.StreamEvent
+import com.specktest.chat.domain.models.Conversation
+import com.specktest.chat.domain.models.Message
+import com.specktest.chat.domain.models.MessageRole
+import com.specktest.chat.domain.models.MessageStatus
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class ChatHistoryViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private fun seedTwoConversations(repo: FakeChatRepository) {
+        repo.addConversation(Conversation(1L, "会话A", 100L, 100L))
+        repo.addConversation(Conversation(2L, "会话B", 200L, 200L))
+        repo.setMessages(
+            1L,
+            listOf(
+                Message(1L, 1L, MessageRole.USER, "A 的问题", null, 101L, 101L),
+                Message(2L, 1L, MessageRole.ASSISTANT, "A 的回复", MessageStatus.COMPLETED, 101L, 101L),
+            ),
+        )
+        repo.setMessages(
+            2L,
+            listOf(
+                Message(3L, 2L, MessageRole.USER, "B 的问题", null, 201L, 201L),
+                Message(4L, 2L, MessageRole.ASSISTANT, "B 的回复", MessageStatus.COMPLETED, 201L, 201L),
+            ),
+        )
+    }
+
+    private fun loadedViewModel(repo: FakeChatRepository, conversationId: Long? = null): ChatViewModel {
+        val vm = ChatViewModel(repo, NoopLogger)
+        vm.onIntent(ChatIntent.Load(conversationId))
+        return vm
+    }
+
+    @Test
+    fun `initial state has history closed and empty`() = runTest {
+        val repo = FakeChatRepository()
+        val vm = ChatViewModel(repo, NoopLogger)
+
+        assertFalse(vm.uiState.value.isHistoryOpen)
+        assertTrue(vm.uiState.value.historyConversations.isEmpty())
+    }
+
+    @Test
+    fun `history list maps observed conversations in source order`() = runTest {
+        val repo = FakeChatRepository()
+        repo.addConversation(Conversation(1L, "旧会话", 100L, 100L))
+        repo.addConversation(Conversation(2L, "新会话", 200L, 200L))
+        val vm = ChatViewModel(repo, NoopLogger)
+
+        val history = vm.uiState.value.historyConversations
+        assertEquals(listOf(2L, 1L), history.map { it.id })
+        assertEquals(listOf("新会话", "旧会话"), history.map { it.title })
+        assertEquals(listOf(200L, 100L), history.map { it.updatedAt })
+    }
+
+    @Test
+    fun `toggle and close history only change panel visibility`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        val vm = loadedViewModel(repo, 1L)
+        vm.onIntent(ChatIntent.InputChanged("草稿"))
+
+        val before = vm.uiState.value
+        vm.onIntent(ChatIntent.ToggleHistory)
+        val opened = vm.uiState.value
+        assertTrue(opened.isHistoryOpen)
+        assertEquals(before.conversationId, opened.conversationId)
+        assertEquals(before.messages, opened.messages)
+        assertEquals(before.inputText, opened.inputText)
+        assertEquals(before.isGenerating, opened.isGenerating)
+        assertEquals(before.historyConversations, opened.historyConversations)
+        assertTrue(repo.stopCalls.isEmpty())
+
+        vm.onIntent(ChatIntent.ToggleHistory)
+        assertFalse(vm.uiState.value.isHistoryOpen)
+        assertEquals("草稿", vm.uiState.value.inputText)
+
+        vm.onIntent(ChatIntent.ToggleHistory)
+        assertTrue(vm.uiState.value.isHistoryOpen)
+        vm.onIntent(ChatIntent.CloseHistory)
+        assertFalse(vm.uiState.value.isHistoryOpen)
+        assertEquals("草稿", vm.uiState.value.inputText)
+        assertEquals(before.messages, vm.uiState.value.messages)
+    }
+
+    @Test
+    fun `open and close history during generation keeps generation running`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+        repo.enqueueStream(channel.receiveAsFlow())
+        val vm = loadedViewModel(repo, 1L)
+        val beforeStreamCalls = repo.streamCalls.size
+        vm.onIntent(ChatIntent.InputChanged("新问题"))
+        vm.onIntent(ChatIntent.Send)
+        channel.trySend(StreamEvent.Delta("半句"))
+        assertTrue(vm.uiState.value.isGenerating)
+        assertEquals("半句", vm.uiState.value.messages.last().content)
+        assertEquals(beforeStreamCalls + 1, repo.streamCalls.size)
+
+        vm.onIntent(ChatIntent.ToggleHistory)
+        vm.onIntent(ChatIntent.CloseHistory)
+
+        assertTrue(vm.uiState.value.isGenerating)
+        assertEquals("半句", vm.uiState.value.messages.last().content)
+        assertTrue(repo.stopCalls.isEmpty())
+        assertEquals(beforeStreamCalls + 1, repo.streamCalls.size)
+    }
+
+    @Test
+    fun `select current conversation only closes history without stopping generation`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+        repo.enqueueStream(channel.receiveAsFlow())
+        val vm = loadedViewModel(repo, 1L)
+        vm.onIntent(ChatIntent.InputChanged("新问题"))
+        vm.onIntent(ChatIntent.Send)
+        channel.trySend(StreamEvent.Delta("生成中"))
+        vm.onIntent(ChatIntent.ToggleHistory)
+        assertTrue(vm.uiState.value.isHistoryOpen)
+
+        vm.onIntent(ChatIntent.SelectConversation(1L))
+
+        val state = vm.uiState.value
+        assertFalse(state.isHistoryOpen)
+        assertEquals(1L, state.conversationId)
+        assertTrue(state.isGenerating)
+        assertEquals("生成中", state.messages.last().content)
+        assertTrue(repo.stopCalls.isEmpty())
+        assertEquals(1L, repo.activeIdFlow.value)
+    }
+
+    @Test
+    fun `select other conversation switches context clears input and persists active`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        val vm = loadedViewModel(repo, 1L)
+        assertEquals("A 的回复", vm.uiState.value.messages.last().content)
+        vm.onIntent(ChatIntent.InputChanged("A 草稿"))
+        vm.onIntent(ChatIntent.ToggleHistory)
+
+        vm.onIntent(ChatIntent.SelectConversation(2L))
+
+        val state = vm.uiState.value
+        assertFalse(state.isHistoryOpen)
+        assertEquals(2L, state.conversationId)
+        assertEquals("会话B", state.title)
+        assertEquals(listOf("B 的问题", "B 的回复"), state.messages.map { it.content })
+        assertEquals("", state.inputText)
+        assertTrue(state.isLoaded)
+        assertEquals(2L, repo.activeIdFlow.value)
+        assertEquals(2, vm.uiState.value.historyConversations.size)
+    }
+
+    @Test
+    fun `switch during generation stops original preserving partial stopped and target unaffected`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+        repo.enqueueStream(channel.receiveAsFlow())
+        val vm = loadedViewModel(repo, 1L)
+        vm.onIntent(ChatIntent.InputChanged("新问题"))
+        vm.onIntent(ChatIntent.Send)
+        channel.trySend(StreamEvent.Delta("半句"))
+        val assistantId = vm.uiState.value.messages.last().id
+        vm.onIntent(ChatIntent.InputChanged("A 草稿"))
+        vm.onIntent(ChatIntent.ToggleHistory)
+
+        vm.onIntent(ChatIntent.SelectConversation(2L))
+
+        val state = vm.uiState.value
+        assertFalse(state.isHistoryOpen)
+        assertEquals(2L, state.conversationId)
+        assertEquals(listOf("B 的问题", "B 的回复"), state.messages.map { it.content })
+        assertFalse(state.isGenerating)
+        assertEquals("", state.inputText)
+        assertEquals(2L, repo.activeIdFlow.value)
+        assertEquals(1, repo.stopCalls.size)
+        assertEquals(1L, repo.stopCalls.first().first)
+        assertEquals(assistantId, repo.stopCalls.first().second)
+        assertEquals("半句", repo.stopCalls.first().third)
+        val oldAssistant = repo.messagesByConversation.value[1L]?.first { it.id == assistantId }
+        assertEquals("半句", oldAssistant?.content)
+        assertEquals(MessageStatus.STOPPED, oldAssistant?.status)
+    }
+
+    @Test
+    fun `new conversation stops generation creates switches to empty and keeps old in history`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+        repo.enqueueStream(channel.receiveAsFlow())
+        val vm = loadedViewModel(repo, 1L)
+        vm.onIntent(ChatIntent.InputChanged("新问题"))
+        vm.onIntent(ChatIntent.Send)
+        channel.trySend(StreamEvent.Delta("半句"))
+        val assistantId = vm.uiState.value.messages.last().id
+        vm.onIntent(ChatIntent.ToggleHistory)
+        val createBefore = repo.createConversationCalls
+
+        vm.onIntent(ChatIntent.NewConversation)
+
+        val state = vm.uiState.value
+        val newId = state.conversationId
+        assertFalse(state.isHistoryOpen)
+        assertTrue(newId != null && newId != 1L && newId != 2L)
+        assertTrue(state.messages.isEmpty())
+        assertEquals("", state.inputText)
+        assertTrue(state.isLoaded)
+        assertEquals(newId, repo.activeIdFlow.value)
+        assertEquals(createBefore + 1, repo.createConversationCalls)
+        assertEquals(1, repo.stopCalls.size)
+        assertEquals(1L, repo.stopCalls.first().first)
+        assertEquals(assistantId, repo.stopCalls.first().second)
+        assertEquals("半句", repo.stopCalls.first().third)
+        val oldAssistant = repo.messagesByConversation.value[1L]?.first { it.id == assistantId }
+        assertEquals(MessageStatus.STOPPED, oldAssistant?.status)
+        val historyIds = state.historyConversations.map { it.id }
+        assertEquals(newId, historyIds.first())
+        assertTrue(historyIds.contains(1L))
+        assertTrue(historyIds.contains(2L))
+    }
+
+    @Test
+    fun `repeated new conversation creates distinct conversations sequentially`() = runTest {
+        val repo = FakeChatRepository()
+        val vm = loadedViewModel(repo, null)
+        val firstId = vm.uiState.value.conversationId
+        assertEquals(1, repo.createConversationCalls)
+
+        vm.onIntent(ChatIntent.NewConversation)
+        val secondId = vm.uiState.value.conversationId
+        vm.onIntent(ChatIntent.NewConversation)
+        val thirdId = vm.uiState.value.conversationId
+
+        assertEquals(3, repo.createConversationCalls)
+        assertEquals(3, listOf(firstId, secondId, thirdId).distinct().size)
+        assertEquals(thirdId, repo.activeIdFlow.value)
+        assertEquals(thirdId, vm.uiState.value.historyConversations.first().id)
+        assertEquals(3, vm.uiState.value.historyConversations.size)
+        assertTrue(vm.uiState.value.messages.isEmpty())
+    }
+
+    @Test
+    fun `select missing conversation keeps current conversation and closes history`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        val vm = loadedViewModel(repo, 1L)
+        vm.onIntent(ChatIntent.ToggleHistory)
+
+        vm.onIntent(ChatIntent.SelectConversation(999L))
+
+        val state = vm.uiState.value
+        assertFalse(state.isHistoryOpen)
+        assertEquals(1L, state.conversationId)
+        assertEquals("会话A", state.title)
+        assertEquals(listOf("A 的问题", "A 的回复"), state.messages.map { it.content })
+        assertEquals(1L, repo.activeIdFlow.value)
+    }
+
+    @Test
+    fun `history updates title and order when conversation changes while panel open`() = runTest {
+        val repo = FakeChatRepository()
+        repo.addConversation(Conversation(1L, "新对话", 100L, 100L))
+        val vm = loadedViewModel(repo, 1L)
+        vm.onIntent(ChatIntent.ToggleHistory)
+        repo.enqueueStream(flowOf(StreamEvent.Delta("回复"), StreamEvent.Completed))
+
+        vm.onIntent(ChatIntent.InputChanged("新的标题内容"))
+        vm.onIntent(ChatIntent.Send)
+
+        val state = vm.uiState.value
+        assertTrue(state.isHistoryOpen)
+        assertEquals("新的标题内容", state.historyConversations.first().title)
+        assertEquals(1L, state.historyConversations.first().id)
+    }
+
+    @Test
+    fun `new conversation failure keeps current conversation state`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        val vm = loadedViewModel(repo, 1L)
+        vm.onIntent(ChatIntent.InputChanged("草稿"))
+        vm.onIntent(ChatIntent.ToggleHistory)
+        repo.createConversationError = IllegalStateException("boom")
+
+        vm.onIntent(ChatIntent.NewConversation)
+
+        val state = vm.uiState.value
+        assertEquals(1L, state.conversationId)
+        assertEquals("会话A", state.title)
+        assertEquals(listOf("A 的问题", "A 的回复"), state.messages.map { it.content })
+        assertEquals("草稿", state.inputText)
+        assertFalse(state.isHistoryOpen)
+        assertEquals(1L, repo.activeIdFlow.value)
+    }
+}

@@ -1,0 +1,26 @@
+# Local machine configuration & secrets
+local.properties
+
+# Gradle
+.gradle/
+build/
+app/build/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Android
+captures/
+
+# Local Claude settings
+.claude/settings.local.json
+
+# OS / misc
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+*.log
+.env*
