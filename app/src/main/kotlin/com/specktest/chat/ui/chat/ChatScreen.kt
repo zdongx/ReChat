@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.specktest.chat.domain.models.MessageRole
+import com.specktest.chat.ui.chat.markdown.MarkdownContent
 import com.specktest.chat.ui.components.EmptyState
 import com.specktest.chat.ui.theme.ChatVisualTokens
 import com.specktest.chat.ui.theme.LocalChatVisualTokens
@@ -166,6 +167,16 @@ fun ChatScreen(
                     }
                 }
 
+                if (state.isLoaded && state.conversationId != null) {
+                    ContextStatusBar(
+                        context = state.context,
+                        contextNotice = state.contextNotice,
+                        canTrigger = state.context.canCompact && !state.isGenerating && !state.isCompacting,
+                        tokens = tokens,
+                        onCompact = { viewModel.onIntent(ChatIntent.CompactContext) },
+                    )
+                }
+
                 ChatInputBar(
                     state = state,
                     tokens = tokens,
@@ -224,12 +235,20 @@ private fun MessageBubble(
                     color = bubbleContainerColor,
                     shape = tokens.bubbleShape,
                 ) {
-                    Text(
-                        text = message.content,
-                        color = bubbleContentColor,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+                    if (isUser) {
+                        Text(
+                            text = message.content,
+                            color = bubbleContentColor,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    } else {
+                        MarkdownContent(
+                            content = message.content,
+                            tokens = tokens,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
             if (!isUser) {
@@ -250,7 +269,7 @@ private fun MessageBubble(
                     )
 
                     MessageVisualState.FAILED -> ErrorRow(
-                        text = "生成失败，点击重试",
+                        text = message.errorMessage ?: "生成失败，点击重试",
                         canRetry = message.canRetry,
                         tokens = tokens,
                         onRetry = onRetry,
@@ -333,60 +352,78 @@ private fun ChatInputBar(
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(tokens.listContentPadding),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedTextField(
-            value = state.inputText,
-            onValueChange = onInputChanged,
-            modifier = Modifier
-                .weight(1f)
-                .testTag("chat_input"),
-            placeholder = { Text("输入消息") },
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = tokens.inputContent),
-            maxLines = 4,
-            shape = tokens.inputShape,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = tokens.inputContainer,
-                unfocusedContainerColor = tokens.inputContainer,
-                disabledContainerColor = tokens.inputContainer,
-                focusedTextColor = tokens.inputContent,
-                unfocusedTextColor = tokens.inputContent,
-                disabledTextColor = tokens.inputContent,
-                focusedBorderColor = tokens.inputOutline,
-                unfocusedBorderColor = tokens.inputOutline,
-                disabledBorderColor = tokens.inputOutline,
-                cursorColor = tokens.loadingIndicator,
-                focusedPlaceholderColor = tokens.inputPlaceholder,
-                unfocusedPlaceholderColor = tokens.inputPlaceholder,
-            ),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-        )
-        if (state.isGenerating) {
-            Button(
-                onClick = onStop,
-                modifier = Modifier.sizeIn(
-                    minWidth = tokens.minTouchTarget,
-                    minHeight = tokens.minTouchTarget,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = state.inputText,
+                onValueChange = onInputChanged,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("chat_input"),
+                placeholder = { Text("输入消息") },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = tokens.inputContent),
+                maxLines = 4,
+                shape = tokens.inputShape,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = tokens.inputContainer,
+                    unfocusedContainerColor = tokens.inputContainer,
+                    disabledContainerColor = tokens.inputContainer,
+                    focusedTextColor = tokens.inputContent,
+                    unfocusedTextColor = tokens.inputContent,
+                    disabledTextColor = tokens.inputContent,
+                    focusedBorderColor = tokens.inputOutline,
+                    unfocusedBorderColor = tokens.inputOutline,
+                    disabledBorderColor = tokens.inputOutline,
+                    cursorColor = tokens.loadingIndicator,
+                    focusedPlaceholderColor = tokens.inputPlaceholder,
+                    unfocusedPlaceholderColor = tokens.inputPlaceholder,
                 ),
-            ) {
-                Text("停止")
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            )
+            if (state.isGenerating || state.isCompacting) {
+                Button(
+                    onClick = onStop,
+                    modifier = Modifier
+                        .testTag("stop_button")
+                        .sizeIn(
+                            minWidth = tokens.minTouchTarget,
+                            minHeight = tokens.minTouchTarget,
+                        ),
+                ) {
+                    Text("停止")
+                }
+            } else {
+                Button(
+                    onClick = onSend,
+                    enabled = state.canSend,
+                    modifier = Modifier
+                        .testTag("send_button")
+                        .sizeIn(
+                            minWidth = tokens.minTouchTarget,
+                            minHeight = tokens.minTouchTarget,
+                        ),
+                ) {
+                    Text("发送")
+                }
             }
-        } else {
-            Button(
-                onClick = onSend,
-                enabled = state.canSend,
-                modifier = Modifier.sizeIn(
-                    minWidth = tokens.minTouchTarget,
-                    minHeight = tokens.minTouchTarget,
-                ),
-            ) {
-                Text("发送")
-            }
+        }
+        if (state.inputError != null) {
+            Text(
+                text = state.inputError,
+                style = MaterialTheme.typography.labelMedium,
+                color = tokens.errorContent,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .testTag("input_error"),
+            )
         }
     }
 }

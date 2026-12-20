@@ -45,8 +45,8 @@ grep -n 'specktest.db\|app_preferences\|last_active_conversation_id' \
 
 ## 3. 构建与安装命令（不运行自动化用例）
 
-按用户 2026-12-19 指示：代码实现完成后**不运行自动化测试用例**（`testDebugUnitTest` /
-`connectedDebugAndroidTest` 均不执行，耗时过长），直接构建安装到模拟器验收；既有测试文件
+按用户 2026-12-19 指示：代码实现完成后**不运行自动化测试用例**（`testDebugUnitTest`
+不执行，耗时过长），直接构建安装到模拟器验收；既有测试文件
 保持不变，后续有需要时再单独运行。
 
 ```bash

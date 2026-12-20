@@ -7,10 +7,14 @@ import com.specktest.chat.domain.StreamEvent
 import com.specktest.chat.domain.models.Conversation
 import com.specktest.chat.domain.models.Message
 import com.specktest.chat.domain.models.MessageRole
+import com.specktest.chat.domain.models.ContextUsage
 import com.specktest.chat.domain.models.MessageStatus
+import com.specktest.chat.domain.repository.ManualCompactionOutcome
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatHistoryViewModelTest {
 
     @get:Rule
@@ -312,5 +317,81 @@ class ChatHistoryViewModelTest {
         assertEquals("草稿", state.inputText)
         assertFalse(state.isHistoryOpen)
         assertEquals(1L, repo.activeIdFlow.value)
+    }
+
+    @Test
+    fun `switch during auto compaction stops generation resets compacting and preserves partial`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+        repo.enqueueStream(channel.receiveAsFlow())
+        val vm = loadedViewModel(repo, 1L)
+        vm.onIntent(ChatIntent.InputChanged("新问题"))
+        vm.onIntent(ChatIntent.Send)
+        channel.trySend(StreamEvent.Compacting)
+        assertTrue(vm.uiState.value.isCompacting)
+        val assistantId = vm.uiState.value.messages.last().id
+
+        vm.onIntent(ChatIntent.SelectConversation(2L))
+        runCurrent()
+
+        val state = vm.uiState.value
+        assertEquals(2L, state.conversationId)
+        assertFalse(state.isCompacting)
+        assertFalse(state.isGenerating)
+        assertEquals(ContextStatus.NORMAL, state.context.status)
+        assertEquals(1, repo.stopCalls.size)
+        assertEquals(assistantId, repo.stopCalls.first().second)
+        assertEquals("", repo.stopCalls.first().third)
+    }
+
+    @Test
+    fun `switch during manual compaction cancels job without stop call and loads target context`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        repo.setContextUsage(1L, ContextUsage(usagePercent = 50, isCompacted = false, canCompact = true))
+        repo.setContextUsage(2L, ContextUsage(usagePercent = 8, isCompacted = true, canCompact = false))
+        val vm = loadedViewModel(repo, 1L)
+        runCurrent()
+        val gate = CompletableDeferred<ManualCompactionOutcome>()
+        repo.compactHandler = { gate.await() }
+        vm.onIntent(ChatIntent.CompactContext)
+        assertTrue(vm.uiState.value.isCompacting)
+
+        vm.onIntent(ChatIntent.SelectConversation(2L))
+        runCurrent()
+
+        val state = vm.uiState.value
+        assertEquals(2L, state.conversationId)
+        assertFalse(state.isCompacting)
+        assertFalse(state.isGenerating)
+        assertTrue(repo.stopCalls.isEmpty())
+        assertEquals(ContextStatus.COMPACTED, state.context.status)
+        assertEquals(8, state.context.usagePercent)
+        assertFalse(state.context.canCompact)
+    }
+
+    @Test
+    fun `new conversation during manual compaction resets state and starts normal context`() = runTest {
+        val repo = FakeChatRepository()
+        seedTwoConversations(repo)
+        repo.setContextUsage(1L, ContextUsage(usagePercent = 50, isCompacted = false, canCompact = true))
+        val vm = loadedViewModel(repo, 1L)
+        runCurrent()
+        val gate = CompletableDeferred<ManualCompactionOutcome>()
+        repo.compactHandler = { gate.await() }
+        vm.onIntent(ChatIntent.CompactContext)
+        assertTrue(vm.uiState.value.isCompacting)
+
+        vm.onIntent(ChatIntent.NewConversation)
+        runCurrent()
+
+        val state = vm.uiState.value
+        assertTrue(state.conversationId != 1L)
+        assertFalse(state.isCompacting)
+        assertTrue(state.messages.isEmpty())
+        assertEquals(ContextStatus.NORMAL, state.context.status)
+        assertEquals(0, state.context.usagePercent)
+        assertFalse(state.context.canCompact)
     }
 }

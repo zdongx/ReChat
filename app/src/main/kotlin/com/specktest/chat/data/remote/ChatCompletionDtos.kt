@@ -36,3 +36,21 @@ data class DeltaDto(
     val role: String? = null,
     val content: String? = null,
 )
+
+@Serializable
+data class ChatCompletionResponse(
+    val choices: List<ResponseChoiceDto> = emptyList(),
+    val error: JsonElement? = null,
+)
+
+@Serializable
+data class ResponseChoiceDto(
+    val index: Int = 0,
+    val message: ResponseMessageDto? = null,
+)
+
+@Serializable
+data class ResponseMessageDto(
+    val role: String? = null,
+    val content: String? = null,
+)

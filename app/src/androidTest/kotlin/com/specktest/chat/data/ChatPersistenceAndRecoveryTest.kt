@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.specktest.chat.InMemoryPreferences
+import com.specktest.chat.ScriptedModelCompletionClient
 import com.specktest.chat.ScriptedModelStreamClient
 import com.specktest.chat.TestLogger
 import com.specktest.chat.config.ModelConfig
@@ -13,9 +14,11 @@ import com.specktest.chat.data.local.RoomTransactionRunner
 import com.specktest.chat.data.local.entities.MessageEntity
 import com.specktest.chat.data.prefs.AppPreferencesDataStore
 import com.specktest.chat.data.repository.ChatRepositoryImpl
+import com.specktest.chat.data.repository.ContextSummaryGenerator
 import com.specktest.chat.domain.StreamEvent
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.MessageStatus
+import com.specktest.chat.domain.repository.SendMessageOutcome
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
@@ -53,6 +56,9 @@ class ChatPersistenceAndRecoveryTest {
         db.close()
     }
 
+    private suspend fun send(conversationId: Long, text: String) =
+        (repository.sendMessage(conversationId, text) as SendMessageOutcome.Sent).result
+
     private fun createRepository(): ChatRepositoryImpl = ChatRepositoryImpl(
         conversationDao = db.conversationDao(),
         messageDao = db.messageDao(),
@@ -61,16 +67,18 @@ class ChatPersistenceAndRecoveryTest {
         streamClient = streamClient,
         transactionRunner = RoomTransactionRunner(db),
         logger = TestLogger,
+        summaryDao = db.contextSummaryDao(),
+        summaryGenerator = ContextSummaryGenerator(ScriptedModelCompletionClient()),
     )
 
     @Test
     fun messagesAndConversationsRestoreAfterRepositoryRecreation() = runBlocking {
         val id = repository.createConversation()
         streamClient.enqueue(flowOf(StreamEvent.Delta("回复"), StreamEvent.Completed))
-        val first = repository.sendMessage(id, "问题")!!
+        val first = send(id, "问题")
         repository.streamAssistantReply(id, first.assistantMessage.id).toList()
 
-        val second = repository.sendMessage(id, "再问")!!
+        val second = send(id, "再问")
         repository.stopGeneration(id, second.assistantMessage.id, "部分")
 
         val reloaded = createRepository()
@@ -89,7 +97,7 @@ class ChatPersistenceAndRecoveryTest {
     @Test
     fun startupRecoveryMarksGeneratingAsInterruptedAndAllowsRetry() = runBlocking {
         val id = repository.createConversation()
-        val started = repository.sendMessage(id, "你好")!!
+        val started = send(id, "你好")
 
         val reloaded = createRepository()
         assertEquals(1, reloaded.markGeneratingAsInterrupted())

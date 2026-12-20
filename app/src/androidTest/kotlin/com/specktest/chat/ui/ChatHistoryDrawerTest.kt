@@ -36,6 +36,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.specktest.chat.InMemoryPreferences
+import com.specktest.chat.ScriptedModelCompletionClient
 import com.specktest.chat.ScriptedModelStreamClient
 import com.specktest.chat.TestLogger
 import com.specktest.chat.config.ModelConfig
@@ -43,8 +44,10 @@ import com.specktest.chat.data.local.AppDatabase
 import com.specktest.chat.data.local.RoomTransactionRunner
 import com.specktest.chat.data.local.entities.MessageEntity
 import com.specktest.chat.data.repository.ChatRepositoryImpl
+import com.specktest.chat.data.repository.ContextSummaryGenerator
 import com.specktest.chat.domain.StreamEvent
 import com.specktest.chat.domain.models.Conversation
+import com.specktest.chat.domain.models.DEFAULT_CONVERSATION_TITLE
 import com.specktest.chat.domain.models.Message
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.MessageStatus
@@ -95,6 +98,8 @@ class ChatHistoryDrawerTest {
             streamClient = streamClient,
             transactionRunner = RoomTransactionRunner(db),
             logger = TestLogger,
+            summaryDao = db.contextSummaryDao(),
+            summaryGenerator = ContextSummaryGenerator(ScriptedModelCompletionClient()),
         )
     }
 
@@ -186,7 +191,7 @@ class ChatHistoryDrawerTest {
         waitForTag("history_panel")
         waitForTag("history_item_$convB")
         waitForTag("history_item_$convA")
-        composeRule.onNodeWithTag("history_item_$convA").assert(
+        composeRule.onNodeWithTag("history_item_$convA", useUnmergedTree = true).assert(
             hasAnyDescendant(hasTestTag("history_current_badge")),
         )
         composeRule.onNodeWithText("返回").assertDoesNotExist()
@@ -401,7 +406,7 @@ class ChatHistoryDrawerTest {
         composeRule.onNodeWithTag("history_button").performClick()
         waitForTag("history_item_$firstNewId")
         waitForTag("history_item_$convA")
-        composeRule.onNodeWithTag("history_item_$firstNewId").assert(
+        composeRule.onNodeWithTag("history_item_$firstNewId", useUnmergedTree = true).assert(
             hasAnyDescendant(hasTestTag("history_current_badge")),
         )
 
@@ -517,6 +522,9 @@ class ChatHistoryDrawerTest {
     @Test
     fun historyPanelUpdatesLiveWhenTitleChangesWhileOpen() {
         val (convA, _) = seedTwoConversations()
+        runBlocking {
+            db.conversationDao().updateTitleAndUpdatedAt(convA, DEFAULT_CONVERSATION_TITLE, 100L)
+        }
         val viewModel = ChatViewModel(repository, TestLogger)
         composeRule.setContent {
             SpeckTestTheme {
@@ -537,7 +545,7 @@ class ChatHistoryDrawerTest {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-        composeRule.onNodeWithTag("history_item_$convA").assert(
+        composeRule.onNodeWithTag("history_item_$convA", useUnmergedTree = true).assert(
             hasAnyDescendant(hasText("更新标题的测试消息")),
         )
     }

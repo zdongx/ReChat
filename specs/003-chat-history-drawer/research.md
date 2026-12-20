@@ -163,7 +163,7 @@
   扫描继续覆盖新增文件。
 - 动态字号：按钮、面板标题/列表项/关闭入口/空态文本使用 `MaterialTheme.typography`，
   不设固定高度/截断性 `maxLines`（列表项标题按 FR-021 单行省略）；面板宽 80% 内容区，
-  LazyColumn 可滚动；在 100%/150%/200% 字体缩放下按钮与面板操作可用（仪器化测试 + 人工截图）。
+  LazyColumn 可滚动；在 100%/150%/200% 字体缩放下按钮与面板操作可用（人工截图验收）。
 - 按 2026-12-19 澄清：本特性不新增 TalkBack/无障碍语义要求；同步移除与澄清/新按钮冲突的
   TalkBack 专用测试与语义能力（见 D8）。
 
@@ -188,19 +188,14 @@
       面板打开/关闭期间生成任务保持运行（可断言未调用 stopGeneration 且流事件继续追加）；
     - `NewConversation` 创建新会话、切换到空态、关闭面板、历史列表更新、重复点击创建多个；
     - 失败/目标不存在时的防御行为（可选）。
-  - 仪器化 `ChatHistoryDrawerTest.kt`：
-    - 对话页显示左上“历史会话”与右上“新建会话”按钮、无“返回”/独立列表页面；
-    - 打开面板展示列表、当前会话标识、空态；通过按钮/关闭入口/遮罩/系统返回键关闭；
-    - 面板内点击其他会话切换消息且面板关闭；点击当前会话保持生成；
-    - 右上角新建会话切换空态、面板更新；面板展开时点击右上角新建会话关闭面板并新建；
-    - 生成中打开面板内容继续追加；切换/新建停止原生成（与既有 fake/流控配合）；
-    - 20+ 会话/长标题滚动与单行省略；100%/150%/200% fontScale 布局可用。
-  - 更新/清理过时测试：删除 `ConversationListScreenTest.kt`、
-    `ConversationListVisualTest.kt`、`ConversationListViewModelTest.kt`、
-    `ChatAccessibilityTest.kt`；`ChatScreenTest.kt`、`ChatVisualStyleTest.kt` 适配
-    `ChatScreen` 新签名并移除与已移除返回按钮/TalkBack 语义相关的断言；`ChatVisualStateTest.kt`
-    移除 `accessibilityDescription` 测试；其余对话行为/动态字号/对比度测试必须保持通过。
-- 回归门禁：现有 Repository/SSE/流式/停止/重试/持久化测试与动态字号/对比度测试全部通过
+  - 界面交互验证（通过 JVM 状态测试与模拟器人工验收覆盖）：对话页显示左上“历史会话”与
+    右上“新建会话”按钮、无“返回”/独立列表页面；打开面板展示列表、当前会话标识、空态；
+    通过按钮/关闭入口/遮罩/系统返回键关闭；面板内切换/新建会话、生成中开关面板/切换/新建；
+    20+ 会话/长标题滚动与单行省略；100%/150%/200% fontScale 布局可用。
+  - 更新/清理过时测试：删除 `app/src/test/.../ui/conversations/ConversationListViewModelTest.kt`；
+    `ChatVisualStateTest.kt` 移除 `accessibilityDescription` 测试；其余 JVM 对话行为/动态字号/
+    对比度测试必须保持通过。
+- 回归门禁：现有 Repository/SSE/流式/停止/重试/持久化 JVM 测试与动态字号/对比度测试全部通过
   （FR-023、SC-011）。
 - 不引入截图基准库或新测试依赖；视觉验收沿用模拟器截图人工对比（`quickstart.md`）。
 
@@ -216,22 +211,17 @@
 **Decision**:
 - 删除：`ui/conversations/ConversationListScreen.kt`、`ConversationListViewModel.kt`、
   `ConversationListIntent.kt`、`ConversationListUiState.kt`；
-  `app/src/test/.../ui/conversations/ConversationListViewModelTest.kt`；
-  `app/src/androidTest/.../ui/ConversationListScreenTest.kt`、
-  `ConversationListVisualTest.kt`；`ChatAccessibilityTest.kt`。
-- 移除 TalkBack 专用实现/测试（依据 `specs/002-chat-visual-style` 2026-12-19 澄清）：
+  `app/src/test/.../ui/conversations/ConversationListViewModelTest.kt`。
+- 移除 TalkBack 专用实现（依据 `specs/002-chat-visual-style` 2026-12-19 澄清）：
   `ChatVisualState.kt` 中 `accessibilityDescription()`；`ChatScreen.kt` 中仅用于 TalkBack 的
-  `contentDescription`/语义修饰；`ChatVisualStateTest.kt` 中 accessibility descriptions 测试；
-  `ChatVisualStyleTest.kt` 中对“加载中”等 `contentDescription` 的断言（改为断言 testTag/可见
-  元素）。保留动态字号、对比度与所有对话行为逻辑。
+  `contentDescription`/语义修饰；`ChatVisualStateTest.kt` 中 accessibility descriptions 测试。
+  保留动态字号、对比度与所有对话行为逻辑。
 - `EmptyState.kt` 保持现有签名复用；历史面板空态使用相同样式与 token。
 
 **Rationale**: 满足 2026-12-19 澄清与 003 规格 FR-018、FR-023；避免删除路线后出现不可达
 代码与失效测试；保持重构后测试套件可编译并通过。
 
 **Alternatives considered**:
-- 保留 `ChatAccessibilityTest.kt` 并仅修改“返回”断言：与用户“不要无障碍/TalkBack 相关测试”
-  的澄清冲突，排除。
 - 保留 `ConversationListScreen` 文件但不再路由：死代码，违反宪法 III（简洁性），排除。
 
 ## D9. 错误处理与状态保持

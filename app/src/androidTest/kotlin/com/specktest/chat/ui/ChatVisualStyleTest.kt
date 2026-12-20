@@ -25,6 +25,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.specktest.chat.InMemoryPreferences
+import com.specktest.chat.ScriptedModelCompletionClient
 import com.specktest.chat.ScriptedModelStreamClient
 import com.specktest.chat.TestLogger
 import com.specktest.chat.config.ModelConfig
@@ -32,13 +33,16 @@ import com.specktest.chat.data.local.AppDatabase
 import com.specktest.chat.data.local.RoomTransactionRunner
 import com.specktest.chat.data.local.entities.MessageEntity
 import com.specktest.chat.data.repository.ChatRepositoryImpl
+import com.specktest.chat.data.repository.ContextSummaryGenerator
 import com.specktest.chat.domain.StreamEvent
+import com.specktest.chat.domain.repository.SendMessageOutcome
+import com.specktest.chat.domain.repository.ManualCompactionOutcome
+import com.specktest.chat.domain.models.ContextUsage
 import com.specktest.chat.domain.models.Conversation
 import com.specktest.chat.domain.models.Message
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.MessageStatus
 import com.specktest.chat.domain.repository.ChatRepository
-import com.specktest.chat.domain.repository.SendMessageResult
 import com.specktest.chat.ui.chat.ChatScreen
 import com.specktest.chat.ui.chat.ChatViewModel
 import com.specktest.chat.ui.theme.ChatVisualTokens
@@ -88,6 +92,8 @@ class ChatVisualStyleTest {
             streamClient = streamClient,
             transactionRunner = RoomTransactionRunner(db),
             logger = TestLogger,
+            summaryDao = db.contextSummaryDao(),
+            summaryGenerator = ContextSummaryGenerator(ScriptedModelCompletionClient()),
         )
     }
 
@@ -454,7 +460,7 @@ class ChatVisualStyleTest {
         override suspend fun getConversation(conversationId: Long): Conversation? = null
         override suspend fun createConversation(): Long = awaitCancellation()
         override suspend fun markGeneratingAsInterrupted(): Int = 0
-        override suspend fun sendMessage(conversationId: Long, text: String): SendMessageResult? = null
+        override suspend fun sendMessage(conversationId: Long, text: String): SendMessageOutcome = SendMessageOutcome.Ignored
         override fun streamAssistantReply(conversationId: Long, assistantMessageId: Long): Flow<StreamEvent> = emptyFlow()
         override suspend fun stopGeneration(
             conversationId: Long,
@@ -462,5 +468,9 @@ class ChatVisualStyleTest {
             partialContent: String,
         ) = Unit
         override suspend fun retryMessage(conversationId: Long, assistantMessageId: Long): Boolean = false
+        override fun observeContextUsage(conversationId: Long): Flow<ContextUsage> =
+            flowOf(ContextUsage(0, false, false))
+        override suspend fun compactContext(conversationId: Long): ManualCompactionOutcome =
+            ManualCompactionOutcome.NothingToCompact
     }
 }

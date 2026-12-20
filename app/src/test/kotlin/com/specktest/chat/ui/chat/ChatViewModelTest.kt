@@ -8,17 +8,24 @@ import com.specktest.chat.domain.StreamFailure
 import com.specktest.chat.domain.models.Conversation
 import com.specktest.chat.domain.models.Message
 import com.specktest.chat.domain.models.MessageRole
+import com.specktest.chat.domain.models.ContextUsage
 import com.specktest.chat.domain.models.MessageStatus
+import com.specktest.chat.domain.repository.ManualCompactionOutcome
+import com.specktest.chat.domain.repository.SendMessageOutcome
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatViewModelTest {
 
     @get:Rule
@@ -286,5 +293,227 @@ class ChatViewModelTest {
         assertEquals("半句", state.messages[1].content)
         assertEquals(1, repo.stopCalls.size)
         assertEquals("半句", repo.stopCalls.first().third)
+    }
+
+    @Test
+    fun `compacting event sets compacting state and clears on first delta`() = runTest {
+        val repo = FakeChatRepository()
+        val vm = loadedViewModel(repo)
+        val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+        repo.enqueueStream(terminalChannelFlow(channel))
+        vm.onIntent(ChatIntent.InputChanged("长对话"))
+        vm.onIntent(ChatIntent.Send)
+
+        channel.trySend(StreamEvent.Compacting)
+        val compacting = vm.uiState.value
+        assertTrue(compacting.isCompacting)
+        assertTrue(compacting.isGenerating)
+        assertEquals(ContextStatus.COMPACTING, compacting.context.status)
+        assertFalse(compacting.canSend)
+
+        channel.trySend(StreamEvent.Delta("第一段"))
+        val streaming = vm.uiState.value
+        assertFalse(streaming.isCompacting)
+        assertTrue(streaming.isGenerating)
+        assertEquals("第一段", streaming.messages.last().content)
+        channel.trySend(StreamEvent.Completed)
+        assertFalse(vm.uiState.value.isCompacting)
+    }
+
+    @Test
+    fun `stop during auto compaction cancels and removes empty placeholder`() = runTest {
+        val repo = FakeChatRepository()
+        val vm = loadedViewModel(repo)
+        val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+        repo.enqueueStream(terminalChannelFlow(channel))
+        vm.onIntent(ChatIntent.InputChanged("长对话"))
+        vm.onIntent(ChatIntent.Send)
+        channel.trySend(StreamEvent.Compacting)
+
+        vm.onIntent(ChatIntent.StopGeneration)
+
+        val state = vm.uiState.value
+        assertFalse(state.isGenerating)
+        assertFalse(state.isCompacting)
+        assertEquals(1, state.messages.size)
+        assertEquals(MessageRole.USER, state.messages[0].role)
+        assertEquals(1, repo.stopCalls.size)
+        assertEquals("", repo.stopCalls.first().third)
+    }
+
+    @Test
+    fun `too long send restores input shows error and input change clears error`() = runTest {
+        val repo = FakeChatRepository()
+        repo.sendHandler = { _, _ -> SendMessageOutcome.TooLong }
+        val vm = loadedViewModel(repo)
+
+        vm.onIntent(ChatIntent.InputChanged("超长消息"))
+        vm.onIntent(ChatIntent.Send)
+
+        val state = vm.uiState.value
+        assertEquals("超长消息", state.inputText)
+        assertEquals(ChatViewModel.INPUT_ERROR_MESSAGE_TOO_LONG, state.inputError)
+        assertEquals("消息过长，超出模型上下文容量", state.inputError)
+        assertFalse(state.isGenerating)
+        assertTrue(state.messages.isEmpty())
+        assertEquals(1, repo.sendCalls)
+
+        vm.onIntent(ChatIntent.InputChanged("短消息"))
+        assertNull(vm.uiState.value.inputError)
+        assertEquals("短消息", vm.uiState.value.inputText)
+    }
+
+    @Test
+    fun `context too long stream failure shows explicit message and remains retryable`() = runTest {
+        val repo = FakeChatRepository()
+        repo.enqueueStream(flowOf(StreamEvent.Failed(StreamFailure.ContextTooLong)))
+        val vm = loadedViewModel(repo)
+        vm.onIntent(ChatIntent.InputChanged("问题"))
+        vm.onIntent(ChatIntent.Send)
+
+        val assistant = vm.uiState.value.messages.last()
+        assertEquals(MessageStatus.FAILED, assistant.status)
+        assertEquals("消息过长，超出模型上下文容量", assistant.errorMessage)
+        assertTrue(assistant.canRetry)
+    }
+
+    @Test
+    fun `context usage maps to ui state normal and compacted`() = runTest {
+        val repo = FakeChatRepository()
+        repo.setContextUsage(1L, ContextUsage(usagePercent = 42, isCompacted = false, canCompact = true))
+        val vm = loadedViewModel(repo)
+        runCurrent()
+
+        assertEquals(ContextStatus.NORMAL, vm.uiState.value.context.status)
+        assertEquals(42, vm.uiState.value.context.usagePercent)
+        assertTrue(vm.uiState.value.context.canCompact)
+
+        repo.setContextUsage(1L, ContextUsage(usagePercent = 18, isCompacted = true, canCompact = false))
+        runCurrent()
+
+        assertEquals(ContextStatus.COMPACTED, vm.uiState.value.context.status)
+        assertEquals(18, vm.uiState.value.context.usagePercent)
+        assertFalse(vm.uiState.value.context.canCompact)
+    }
+
+    @Test
+    fun `compact context guards and completed and failed outcomes update state`() = runTest {
+        val repo = FakeChatRepository()
+        repo.setContextUsage(1L, ContextUsage(usagePercent = 50, isCompacted = false, canCompact = true))
+        val vm = loadedViewModel(repo)
+        runCurrent()
+
+        val gate = CompletableDeferred<ManualCompactionOutcome>()
+        repo.compactHandler = { gate.await() }
+        vm.onIntent(ChatIntent.InputChanged("草稿"))
+        assertTrue(vm.uiState.value.canSend)
+
+        vm.onIntent(ChatIntent.CompactContext)
+        assertTrue(vm.uiState.value.isCompacting)
+        assertEquals(ContextStatus.COMPACTING, vm.uiState.value.context.status)
+        assertFalse(vm.uiState.value.canSend)
+        assertEquals(listOf(1L), repo.compactCalls)
+
+        // Duplicate manual compaction is ignored while in progress.
+        vm.onIntent(ChatIntent.CompactContext)
+        assertEquals(1, repo.compactCalls.size)
+
+        gate.complete(ManualCompactionOutcome.Completed)
+        runCurrent()
+        assertFalse(vm.uiState.value.isCompacting)
+        assertNull(vm.uiState.value.contextNotice)
+
+        val failGate = CompletableDeferred<ManualCompactionOutcome>()
+        repo.compactHandler = { failGate.await() }
+        vm.onIntent(ChatIntent.CompactContext)
+        failGate.complete(ManualCompactionOutcome.Failed)
+        runCurrent()
+        assertFalse(vm.uiState.value.isCompacting)
+        assertEquals(ChatViewModel.CONTEXT_NOTICE_MANUAL_FAILED, vm.uiState.value.contextNotice)
+        assertEquals("上下文整理失败，请稍后重试", vm.uiState.value.contextNotice)
+    }
+
+    @Test
+    fun `compact context ignored when no eligible history or while generating`() = runTest {
+        val repo = FakeChatRepository()
+        repo.setContextUsage(1L, ContextUsage(usagePercent = 10, isCompacted = false, canCompact = false))
+        val vm = loadedViewModel(repo)
+        runCurrent()
+
+        vm.onIntent(ChatIntent.CompactContext)
+        assertTrue(repo.compactCalls.isEmpty())
+        assertFalse(vm.uiState.value.isCompacting)
+
+        repo.setContextUsage(1L, ContextUsage(usagePercent = 50, isCompacted = false, canCompact = true))
+        runCurrent()
+        val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+        repo.enqueueStream(terminalChannelFlow(channel))
+        vm.onIntent(ChatIntent.InputChanged("问题"))
+        vm.onIntent(ChatIntent.Send)
+        channel.trySend(StreamEvent.Delta("生成中"))
+        vm.onIntent(ChatIntent.CompactContext)
+        assertTrue(repo.compactCalls.isEmpty())
+    }
+
+    @Test
+    fun `stop during manual compaction cancels job without creating messages`() = runTest {
+        val repo = FakeChatRepository()
+        repo.setContextUsage(1L, ContextUsage(usagePercent = 50, isCompacted = false, canCompact = true))
+        val vm = loadedViewModel(repo)
+        runCurrent()
+        val gate = CompletableDeferred<ManualCompactionOutcome>()
+        repo.compactHandler = { gate.await() }
+
+        vm.onIntent(ChatIntent.CompactContext)
+        assertTrue(vm.uiState.value.isCompacting)
+        vm.onIntent(ChatIntent.StopGeneration)
+
+        val state = vm.uiState.value
+        assertFalse(state.isCompacting)
+        assertFalse(state.isGenerating)
+        assertTrue(state.messages.isEmpty())
+        assertTrue(repo.stopCalls.isEmpty())
+        assertEquals(listOf(1L), repo.compactCalls)
+    }
+
+    @Test
+    fun `switching conversation cancels manual compaction and resets transient context state`() = runTest {
+        val repo = FakeChatRepository()
+        repo.addConversation(Conversation(1L, "会话A", 100L, 100L))
+        repo.addConversation(Conversation(2L, "会话B", 200L, 200L))
+        repo.setContextUsage(1L, ContextUsage(usagePercent = 50, isCompacted = false, canCompact = true))
+        repo.setContextUsage(2L, ContextUsage(usagePercent = 5, isCompacted = false, canCompact = false))
+        val vm = ChatViewModel(repo, NoopLogger)
+        vm.onIntent(ChatIntent.Load(1L))
+        runCurrent()
+        val gate = CompletableDeferred<ManualCompactionOutcome>()
+        repo.compactHandler = { gate.await() }
+        vm.onIntent(ChatIntent.CompactContext)
+        assertTrue(vm.uiState.value.isCompacting)
+
+        vm.onIntent(ChatIntent.SelectConversation(2L))
+        runCurrent()
+
+        val state = vm.uiState.value
+        assertEquals(2L, state.conversationId)
+        assertFalse(state.isCompacting)
+        assertNull(state.contextNotice)
+        assertEquals(ContextStatus.NORMAL, state.context.status)
+        assertEquals(5, state.context.usagePercent)
+    }
+
+    @Test
+    fun `too long outcome leaves input error through new conversation reset`() = runTest {
+        val repo = FakeChatRepository()
+        repo.sendHandler = { _, _ -> SendMessageOutcome.TooLong }
+        val vm = loadedViewModel(repo)
+        vm.onIntent(ChatIntent.InputChanged("超长"))
+        vm.onIntent(ChatIntent.Send)
+        assertEquals("消息过长，超出模型上下文容量", vm.uiState.value.inputError)
+
+        vm.onIntent(ChatIntent.NewConversation)
+        runCurrent()
+        assertNull(vm.uiState.value.inputError)
+        assertEquals("", vm.uiState.value.inputText)
     }
 }

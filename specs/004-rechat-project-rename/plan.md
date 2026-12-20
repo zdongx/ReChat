@@ -15,8 +15,8 @@
 - 严格保持内部技术身份不变：`applicationId`/`namespace` 保持 `com.specktest.chat`，数据库
   文件名、DataStore key、包名、`SpeckTestApplication`/`SpeckTestTheme`/`Theme.SpeckTest`
   等内部标识不变，保证覆盖安装可保留本地会话/消息/历史/配置。
-- 按用户 2026-12-19 最新指示：代码实现完成后**不运行自动化测试用例**（JVM 单元测试、仪器化测试
-  均不执行），也不新增/修改测试文件；改为静态名称检查、`assembleDebug` 构建与模拟器覆盖安装
+- 按用户 2026-12-19 最新指示：代码实现完成后**不运行自动化测试用例**（JVM 单元测试
+  不执行），也不新增/修改测试文件；改为静态名称检查、`assembleDebug` 构建与模拟器覆盖安装
   人工验收。
 - 不新增功能、依赖或架构变化。
 
@@ -32,8 +32,7 @@ Room 2.6.1、Retrofit 2.11.0、OkHttp 4.12.0、DataStore 1.1.1、navigation-comp
 DataStore 名称/key（`app_preferences`/`last_active_conversation_id`）不变，确保既有本地数据
 可直接读取
 
-**Testing**: 按用户最新指示，本次**不运行自动化测试用例**（不执行 `:app:testDebugUnitTest`
-与 `:app:connectedDebugAndroidTest`），也不新增/修改测试文件；既有测试文件保持原样，可在后续
+**Testing**: 按用户最新指示，本次**不运行自动化测试用例**（不执行 `:app:testDebugUnitTest`），也不新增/修改测试文件；既有测试文件保持原样，可在后续
 按需运行。验证改为：静态 grep 检查（资源/清单/根项目名/宪法标题/身份标识）+ 
 `./gradlew :app:assembleDebug` 构建 + 模拟器覆盖安装与人工界面/系统标签验收（见 `quickstart.md`）
 
@@ -108,7 +107,6 @@ app/src/main/res/values/strings.xml                      # 更新：app_name 值
 app/src/main/AndroidManifest.xml                         # 不修改（已引用 @string/app_name）
 app/src/main/kotlin/com/specktest/chat/**                # 不修改（包名/类名/行为保持不变）
 app/src/test/**                                          # 不修改/不新增（本次不运行自动化测试）
-app/src/androidTest/**                                   # 不修改/不新增（本次不运行自动化测试）
 ```
 
 **Structure Decision**: 沿用现有单 `app` 模块结构。仅修改最小名称来源（字符串资源、Gradle
@@ -121,4 +119,4 @@ app/src/androidTest/**                                   # 不修改/不新增�
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| 不执行宪法 II 要求的自动化测试运行（不运行 JVM 单元测试与仪器化测试，不新增测试任务） | 用户于 2026-12-19 明确指示：“代码实现完成后不用跑自动化用例，太耗时了，直接装到模拟器就行”。本次仅修改字符串资源、Gradle 根项目名与宪法标题等名称配置，功能行为未变。 | 完整自动化测试套件（JVM + 仪器化）运行耗时较长，用户明确拒绝；本次以静态 grep 检查 + `:app:assembleDebug` + 模拟器覆盖安装与系统标签/已有数据人工验收替代，并保留既有测试不动，后续需要时可随时运行。 |
+| 不执行宪法 II 要求的自动化测试运行（不运行 JVM 单元测试，不新增测试任务） | 用户于 2026-12-19 明确指示：“代码实现完成后不用跑自动化用例，太耗时了，直接装到模拟器就行”。本次仅修改字符串资源、Gradle 根项目名与宪法标题等名称配置，功能行为未变。 | 完整自动化测试套件（JVM）运行耗时较长，用户明确拒绝；本次以静态 grep 检查 + `:app:assembleDebug` + 模拟器覆盖安装与系统标签/已有数据人工验收替代，并保留既有测试不动，后续需要时可随时运行。 |

@@ -20,8 +20,6 @@
 # JVM 单元测试（历史面板 ViewModel 行为 + 既有对话/主题测试）
 ./gradlew :app:testDebugUnitTest
 
-# Android 仪器化测试（历史按钮/面板/切换/新建/生成交互 + 既有对话视觉测试；需模拟器或真机）
-./gradlew :app:connectedDebugAndroidTest
 
 # 构建 Debug APK 并安装到已连接设备/模拟器
 ./gradlew :app:assembleDebug
@@ -29,9 +27,8 @@
 ```
 
 通过标准：
-- JVM 与仪器化测试全部通过；
-- 与 003 规格冲突的旧独立会话列表测试、TalkBack 测试已移除/适配，既有对话行为、动态字号与
-  对比度测试保持通过；
+- JVM 单元测试全部通过；
+- 与 003 规格冲突的旧独立会话列表测试已移除，既有对话行为、动态字号与对比度 JVM 测试保持通过；
 - `app/src/main/kotlin/com/specktest/chat/ui/` 下无硬编码颜色字面量。
 
 ## 3. 模拟器/设备人工验收

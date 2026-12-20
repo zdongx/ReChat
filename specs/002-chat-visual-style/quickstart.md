@@ -20,8 +20,6 @@
 # JVM 单元测试（含既有 48 个 + 新增 token/对比度/视觉状态映射测试）
 ./gradlew :app:testDebugUnitTest
 
-# Android 仪器化测试（含既有 10 个 + 新增视觉样式/无障碍/会话列表测试；需模拟器或真机）
-./gradlew :app:connectedDebugAndroidTest
 
 # 构建 Debug APK
 ./gradlew :app:assembleDebug
@@ -31,7 +29,7 @@
 ```
 
 通过标准：
-- 全部 JVM 单元测试与仪器化测试通过，既有 48 个单元测试与 10 个仪器化测试零失败；
+- 全部 JVM 单元测试通过（0 失败）；
 - `app/build/outputs/apk/debug/app-debug.apk` 构建成功；
 - `ui/` 源文件中无硬编码颜色字面量；对比度测试满足 `data-model.md` §1 与
   `contracts/visual-contract.md` §6 的阈值。

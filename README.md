@@ -1,7 +1,8 @@
 # ReChat
 
-ReChat 是一个 Android 端多轮文本对话应用：支持创建会话、流式接收 AI 回复、停止生成、失败重试、
-本地保存会话与消息，以及当前页面内嵌的历史会话侧边面板。
+ReChat 是一个 Android 端多轮文本对话应用：支持创建会话、流式接收 AI 回复、Markdown 富文本
+渲染、上下文窗口管理与压缩摘要、停止生成、失败重试、本地保存会话与消息，以及当前页面内嵌的
+历史会话侧边面板。
 
 项目采用 Kotlin + Jetpack Compose + MVI + Coroutines/Flow + Room + Retrofit/OkHttp（SSE 流式）
 + DataStore；开发阶段直连可配置的 OpenAI 兼容模型接口，不依赖自建后端服务。
@@ -11,6 +12,12 @@ ReChat 是一个 Android 端多轮文本对话应用：支持创建会话、流�
 ## 功能
 
 - 多轮文本对话：会话上下文按顺序完整保留并随每轮请求发送
+- Markdown 富文本渲染：AI 回复中的 1–6 级标题显示为加粗蓝色（隐藏 `#` 标记），支持加粗、
+  斜体、加粗斜体、删除线、行内代码、围栏代码块、无序/有序及嵌套列表、引用、分隔线与链接；
+  代码块内容原样保留，不支持 HTML/图片执行与加载；用户消息保持纯文本；流式与历史消息展示一致
+- 上下文窗口管理与压缩摘要：根据模型上下文容量保守估算请求长度，接近上限时自动将较早历史压缩
+  为摘要并持久化，再次压缩时增量合并；支持手动“整理上下文”、上下文状态与占用比例展示、摘要
+  失败时的降级裁剪、压缩中取消与超长消息提示
 - 流式回复：通过 SSE 增量接收并逐段展示 AI 回复
 - 停止与重试：生成中可停止并保留已生成内容；失败/中断可重试并替换同一消息
 - 历史会话：左上角“历史会话”按钮在当前页左侧展开历史面板，支持页内切换会话
@@ -20,7 +27,7 @@ ReChat 是一个 Android 端多轮文本对话应用：支持创建会话、流�
 
 ## 界面截图
 
-| 对话页 | 历史会话面板 |
+| 对话页（Markdown 富文本渲染与上下文状态栏） | 历史会话面板 |
 |---|---|
 | ![对话页](screenshot/home_page.png) | ![历史会话面板](screenshot/recent_history.png) |
 
@@ -32,6 +39,8 @@ ReChat 是一个 Android 端多轮文本对话应用：支持创建会话、流�
 - 异步与流式：Kotlin Coroutines / Flow
 - 本地存储：Room 2.6.1、DataStore Preferences 1.1.1
 - 网络：Retrofit 2.11.0、OkHttp 4.12.0（SSE 流式读取）
+- Markdown 渲染：内置轻量纯 Kotlin 解析器与 Compose 渲染组件（无第三方 Markdown 依赖）
+- 上下文管理：容量估算/规划纯函数组件 + 非流式摘要生成 + Room 摘要持久化（schema v2）
 - 构建：AGP 8.7.3、Gradle 8.9、`minSdk 26`、`targetSdk 35`、`compileSdk 35`
 
 ## 环境要求
@@ -67,6 +76,13 @@ export OPENROUTER_API_KEY=<你的接口 API Key>
 `MODEL_API_KEY` 非空时优先使用 `local.properties` 的值，否则回退读取 `OPENROUTER_API_KEY`。
 `MODEL_BASE_URL` 支持任意兼容 OpenAI Chat Completions SSE 协议的服务地址。
 
+可选配置上下文窗口大小（单位 token，默认 `32768`；非法值回退默认值）：
+
+```properties
+# 验证上下文压缩时可设置较小值，例如 1024
+MODEL_CONTEXT_WINDOW=32768
+```
+
 ## 构建与运行
 
 ```bash
@@ -84,9 +100,6 @@ export OPENROUTER_API_KEY=<你的接口 API Key>
 ```bash
 # JVM 单元测试
 ./gradlew :app:testDebugUnitTest
-
-# Android 仪器化测试（需要连接模拟器或真机）
-./gradlew :app:connectedDebugAndroidTest
 ```
 
 ## 项目结构
@@ -95,10 +108,10 @@ export OPENROUTER_API_KEY=<你的接口 API Key>
 app/src/main/kotlin/com/specktest/chat/
 ├── config/          # 模型配置读取与校验
 ├── data/            # Room、DataStore、Retrofit/OkHttp SSE、Repository
-├── domain/          # 领域模型与仓库接口
+├── domain/          # 领域模型、上下文规划/估算与仓库接口
 ├── di/              # 手动依赖注入 AppContainer
 ├── logging/         # 脱敏日志
-└── ui/              # Compose 主题、MVI 对话页、历史会话面板等
+└── ui/              # Compose 主题、MVI 对话页、历史面板、Markdown 渲染、上下文状态栏等
 specs/               # Spec Kit 规格、计划、任务与契约文档
 ```
 

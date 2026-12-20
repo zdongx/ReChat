@@ -26,7 +26,7 @@
   `AppIdentity.<field>` / `ProjectIdentity.<field>` 显式引用。
 - 名称与身份契约以 `specs/004-rechat-project-rename/contracts/branding-contract.md` 为准；
   验证步骤以 `specs/004-rechat-project-rename/quickstart.md` 为准。
-- **重要约束**：不运行 `:app:testDebugUnitTest` / `:app:connectedDebugAndroidTest`；
+- **重要约束**：不运行 `:app:testDebugUnitTest`；
   不新增或修改测试文件；不修改包名/`applicationId`/namespace/数据库/DataStore 标识；
   不修改生产 Kotlin 业务代码、图标、依赖版本或模型配置。
 

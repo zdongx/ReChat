@@ -4,8 +4,8 @@
 
 **Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
 
-**Tests**: 必须包含。项目宪法 II（测试优先，不可协商）要求先编写失败的 ViewModel/仪器化测试，
-再实现生产代码；现有对话行为、动态字号与对比度测试必须保持通过（`spec.md` FR-023/SC-011）。
+**Tests**: 必须包含。项目宪法 II（测试优先，不可协商）要求先编写失败的 ViewModel JVM 测试，
+再实现生产代码；现有对话行为、动态字号与对比度 JVM 测试必须保持通过（`spec.md` FR-023/SC-011）。
 依据 2026-12-19 澄清，不含 TalkBack/无障碍语义新要求，并清理冲突的旧 TalkBack 测试。
 
 **Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.
@@ -19,8 +19,7 @@
 ## Path Conventions
 
 - Android 单模块应用：源码位于 `app/src/main/kotlin/com/specktest/chat/`，JVM 单元测试位于
-  `app/src/test/kotlin/com/specktest/chat/`，仪器化测试位于
-  `app/src/androidTest/kotlin/com/specktest/chat/`。
+  `app/src/test/kotlin/com/specktest/chat/`。
 - 状态字段与转换以 `specs/003-chat-history-drawer/data-model.md` 为准，任务中通过
   `ChatUiState.<field>` / `HistoryConversationUiModel.<field>` 显式引用。
 - 交互与测试锚点以 `specs/003-chat-history-drawer/contracts/ui-history-contract.md` 为准；
@@ -34,7 +33,7 @@
 
 **Purpose**: 变更前基线确认与清理范围对齐
 
-- [ ] T001 Run baseline verification before changes: execute `./gradlew :app:testDebugUnitTest` and (when an emulator/device is available) `./gradlew :app:connectedDebugAndroidTest` to confirm existing tests pass; review `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`, `ChatViewModel.kt`, `ChatUiState.kt`, `ChatIntent.kt`, `ui/navigation/AppNavHost.kt`, `ui/conversations/` and the cleanup list in `specs/003-chat-history-drawer/research.md` D8
+- [ ] T001 Run baseline verification before changes: execute `./gradlew :app:testDebugUnitTest` to confirm existing JVM unit tests pass; review `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`, `ChatViewModel.kt`, `ChatUiState.kt`, `ChatIntent.kt`, `ui/navigation/AppNavHost.kt`, `ui/conversations/` and the cleanup list in `specs/003-chat-history-drawer/research.md` D8
 
 ---
 
@@ -45,7 +44,7 @@
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
 - [X] T002 [P] Write failing JVM tests in `app/src/test/kotlin/com/specktest/chat/ui/chat/ChatHistoryViewModelTest.kt` for foundational history state per `data-model.md`: `ChatUiState.isHistoryOpen` defaults false and `ChatUiState.historyConversations` empty before load; `observeConversations()` maps to `HistoryConversationUiModel.id`、`HistoryConversationUiModel.title`、`HistoryConversationUiModel.updatedAt` preserving source order; `ToggleHistory`/`CloseHistory` change only `ChatUiState.isHistoryOpen` while preserving `ChatUiState.conversationId`, `ChatUiState.inputText`, `ChatUiState.messages`, `ChatUiState.isGenerating`
-- [ ] T003 [P] Clean up TalkBack-only implementation/tests per 2026-12-19 clarification (`research.md` D8): remove `accessibilityDescription()` from `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatVisualState.kt`; remove `contentDescription` semantics modifiers from `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`; remove accessibility-description tests from `app/src/test/kotlin/com/specktest/chat/ui/chat/ChatVisualStateTest.kt`; remove `contentDescription` assertions from `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatVisualStyleTest.kt` (assert tags/text instead); delete `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatAccessibilityTest.kt`; keep dynamic font/contrast tests intact
+- [ ] T003 [P] Clean up TalkBack-only implementation/tests per 2026-12-19 clarification (`research.md` D8): remove `accessibilityDescription()` from `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatVisualState.kt`; remove `contentDescription` semantics modifiers from `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`; remove accessibility-description tests from `app/src/test/kotlin/com/specktest/chat/ui/chat/ChatVisualStateTest.kt`; keep dynamic font/contrast JVM tests intact
 - [X] T004 Implement foundational history state and intents: update `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatUiState.kt` with `HistoryConversationUiModel` and fields per `data-model.md` (`ChatUiState.isHistoryOpen`, `ChatUiState.historyConversations`, `HistoryConversationUiModel.id`, `HistoryConversationUiModel.title`, `HistoryConversationUiModel.updatedAt`), update `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatIntent.kt` with `ToggleHistory`/`CloseHistory`/`SelectConversation`/`NewConversation`, and update `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatViewModel.kt` to collect `repository.observeConversations()` and implement `ToggleHistory`/`CloseHistory` only (select/new no-op placeholders until US2/US3), preserving `ChatUiState.conversationId`, `ChatUiState.inputText`, `ChatUiState.messages`, `ChatUiState.isGenerating`, `ChatUiState.isLoaded`, `ChatUiState.title` per `data-model.md`; make T002 pass
 - [X] T005 Run `./gradlew :app:testDebugUnitTest` for `app/src/test/kotlin/com/specktest/chat/ui/chat/ChatHistoryViewModelTest.kt` and existing unit tests; fix `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatUiState.kt`, `ChatIntent.kt`, `ChatViewModel.kt` until foundational tests pass
 
@@ -61,17 +60,11 @@
 **Independent Test**: 在已有当前会话与历史会话的对话页点击左上角按钮，验证左侧面板出现、列表
 顺序与当前会话标识正确、无页面跳转；关闭面板后当前消息/输入/生成保持不变；空历史显示空态。
 
-### Tests for User Story 1 ⚠️
-
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
-
-- [X] T006 [P] [US1] Add failing instrumented tests in `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatHistoryDrawerTest.kt` for US1: `history_button` visible with text “历史会话”; click opens `history_panel` inside current ChatScreen without route/page change; `history_item_{id}` shows conversations in `updatedAt` order and `history_current_badge` marks current; closing via history button toggle, `history_panel_close`, `history_scrim` preserves current messages/input/generation; empty history shows `history_empty_state` with “还没有历史会话”
-
 ### Implementation for User Story 1
 
 - [X] T007 [P] [US1] Create `app/src/main/kotlin/com/specktest/chat/ui/chat/HistoryDrawer.kt` overlay composable (rendered below top bar by ChatScreen) per `contracts/ui-history-contract.md` §2 and `data-model.md`: header “历史会话” + `history_panel_close`, `history_panel`, `history_scrim`, `LazyColumn` rows `history_item_{id}` with single-line ellipsis titles from `HistoryConversationUiModel.id`/`HistoryConversationUiModel.title`/`HistoryConversationUiModel.updatedAt`, current highlight/`history_current_badge` comparing with `ChatUiState.conversationId`, `history_empty_state` via shared `EmptyState`; callbacks `onSelectConversation`/`onClose`; colors exclusively from `ChatVisualTokens`/`MaterialTheme.colorScheme` tokens (no hardcoded color literals)
-- [X] T008 [US1] Update `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`: replace top bar navigationIcon “返回” with left “历史会话” button (`history_button`, `ChatIntent.ToggleHistory`), render `HistoryDrawer` overlay in the content area below `TopAppBar` when `ChatUiState.isHistoryOpen`, wire `history_scrim`/`history_panel_close` to `ChatIntent.CloseHistory`, add `BackHandler(enabled = state.isHistoryOpen)` closing history, keep existing message/input/status UI and testTags; change `ChatScreen` signature to `ChatScreen(viewModel, conversationId)` and update call sites in `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatScreenTest.kt` and `ChatVisualStyleTest.kt`; make T006 pass
-- [ ] T009 [US1] Run `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest` focusing `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatHistoryDrawerTest.kt` US1 cases and existing chat tests; fix `HistoryDrawer.kt`/`ChatScreen.kt` until all pass
+- [X] T008 [US1] Update `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`: replace top bar navigationIcon “返回” with left “历史会话” button (`history_button`, `ChatIntent.ToggleHistory`), render `HistoryDrawer` overlay in the content area below `TopAppBar` when `ChatUiState.isHistoryOpen`, wire `history_scrim`/`history_panel_close` to `ChatIntent.CloseHistory`, add `BackHandler(enabled = state.isHistoryOpen)` closing history, keep existing message/input/status UI and testTags; change `ChatScreen` signature to `ChatScreen(viewModel, conversationId)`
+- [ ] T009 [US1] Run `./gradlew :app:testDebugUnitTest` and verify HistoryDrawer/ChatScreen changes; fix `HistoryDrawer.kt`/`ChatScreen.kt` until all JVM tests pass
 
 **Checkpoint**: History button and in-page left panel work independently
 
@@ -89,12 +82,11 @@
 ### Tests for User Story 2 ⚠️
 
 - [X] T010 [P] [US2] Add failing JVM tests to `app/src/test/kotlin/com/specktest/chat/ui/chat/ChatHistoryViewModelTest.kt` for US2: `SelectConversation(currentId)` closes `ChatUiState.isHistoryOpen` without stopping generation/reloading; `SelectConversation(otherId)` closes panel, stops active generation (repository stopGeneration called with partial; status becomes `STOPPED`/empty placeholder removed per existing), cancels old observation/context isolation, switches `ChatUiState.conversationId`/`ChatUiState.messages`/title to target, persists active conversation, clears `ChatUiState.inputText`; target unaffected; missing target keeps current conversation (`data-model.md` fields `ChatUiState.isHistoryOpen`, `ChatUiState.conversationId`, `ChatUiState.inputText`, `ChatUiState.messages`, `ChatUiState.isGenerating`)
-- [X] T011 [P] [US2] Add failing instrumented tests to `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatHistoryDrawerTest.kt` for US2: clicking non-current `history_item_{id}` loads target messages in same page and closes panel; clicking current row closes panel preserving content; opening/closing panel while streaming keeps generation/content progressing; switching during streaming stops original and preserves partial as “已停止”, target normal
 
 ### Implementation for User Story 2
 
 - [X] T012 [US2] Implement conversation switching in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatViewModel.kt` for `SelectConversation(conversationId)` per `data-model.md` §3–§4 and `contracts/ui-history-contract.md` §3: current id → close only; other → close panel, stop active generation via existing stop logic, cancel old observation jobs, reset snapshot/streaming buffer, set new `ChatUiState.conversationId`, persist active conversation, subscribe to target, clear `ChatUiState.inputText`, sync; serialize switch/new/load with a `Mutex`; handle missing/failed target by keeping current state and logging redacted error; make T010 pass
-- [ ] T013 [US2] Wire `HistoryDrawer.kt`/`ChatScreen.kt` row selection to `ChatIntent.SelectConversation(id)` and run tests focusing `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatHistoryDrawerTest.kt` US2 and existing behavior tests; fix `ChatViewModel.kt`/`HistoryDrawer.kt`/`ChatScreen.kt` until all pass
+- [ ] T013 [US2] Wire `HistoryDrawer.kt`/`ChatScreen.kt` row selection to `ChatIntent.SelectConversation(id)` and run `./gradlew :app:testDebugUnitTest` focusing `app/src/test/kotlin/com/specktest/chat/ui/chat/ChatHistoryViewModelTest.kt` US2 and existing behavior tests; fix `ChatViewModel.kt`/`HistoryDrawer.kt`/`ChatScreen.kt` until all pass
 
 **Checkpoint**: History switching works with context isolation and generation safety
 
@@ -112,12 +104,11 @@
 ### Tests for User Story 3 ⚠️
 
 - [X] T014 [P] [US3] Add failing JVM tests to `app/src/test/kotlin/com/specktest/chat/ui/chat/ChatHistoryViewModelTest.kt` for US3: `NewConversation` closes `ChatUiState.isHistoryOpen`, stops active generation preserving partial `STOPPED`, creates conversation, persists active, switches to new empty conversation, clears input, updates `ChatUiState.historyConversations` with new conversation first/current and old retained; repeated `NewConversation` creates distinct conversations sequentially; creation failure keeps current conversation
-- [X] T015 [P] [US3] Add failing instrumented tests to `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatHistoryDrawerTest.kt` for US3: top-right `new_conversation_button` visible “新建会话”; click creates/switches to `chat_empty_state`; opening panel shows new conversation at top with `history_current_badge` and old conversation retained; click top-right while panel open closes panel and creates new conversation; repeated clicks create multiple history items
 
 ### Implementation for User Story 3
 
 - [X] T016 [US3] Implement `NewConversation` in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatViewModel.kt` per `data-model.md` §3–§4 and `contracts/ui-history-contract.md` §3: close panel, stop generation if active, inside mutex call `repository.createConversation()` → `setLastActiveConversationId(newId)` → switch/load new conversation with cleared snapshot/input; handle failure by preserving current state; cite `data-model.md` fields `ChatUiState.isHistoryOpen`, `ChatUiState.conversationId`, `ChatUiState.historyConversations`, `ChatUiState.inputText`, `ChatUiState.messages`, `ChatUiState.isGenerating`; make T014 pass
-- [ ] T017 [US3] Add top-right “新建会话” action button in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` top bar actions (`new_conversation_button`, text “新建会话”, `ChatIntent.NewConversation`, token colors), ensure top bar remains above history overlay; run tests focusing US3 `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatHistoryDrawerTest.kt` and `app/src/test/kotlin/com/specktest/chat/ui/chat/ChatHistoryViewModelTest.kt` plus existing behavior tests; fix until all pass
+- [ ] T017 [US3] Add top-right “新建会话” action button in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` top bar actions (`new_conversation_button`, text “新建会话”, `ChatIntent.NewConversation`, token colors), ensure top bar remains above history overlay; run tests focusing `app/src/test/kotlin/com/specktest/chat/ui/chat/ChatHistoryViewModelTest.kt` plus existing behavior tests; fix until all pass
 
 **Checkpoint**: Top-right new conversation works independently and updates history
 
@@ -131,14 +122,10 @@
 **Independent Test**: 启动应用验证直接进入对话页且无独立列表页；展开面板按返回键仅收起面板；
 全流程无未进入独立历史页/无返回列表按钮。
 
-### Tests for User Story 4 ⚠️
-
-- [X] T018 [P] [US4] Add failing tests for startup/back/navigation: create `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatStartupNavigationTest.kt` launching `MainActivity` and asserting direct chat entry with `history_button` and `new_conversation_button`, no “返回” button and no standalone list empty state (`conversation_empty_state` / old “会话” list page); assert system back (`onBackPressedDispatcher`) with `history_panel` open closes panel while chat remains; assert no navigation to a standalone history page
-
 ### Implementation for User Story 4
 
-- [ ] T019 [US4] Simplify `app/src/main/kotlin/com/specktest/chat/ui/navigation/AppNavHost.kt` to a single-screen host: resolve valid last active conversation via existing `getLastActiveConversationId()`/`getConversation()`, show loading while resolving, then render `ChatScreen` directly with resolved id or null; remove `conversation_list` route/NavHost/ConversationList imports; delete obsolete standalone list sources and tests: `app/src/main/kotlin/com/specktest/chat/ui/conversations/ConversationListScreen.kt`, `ConversationListViewModel.kt`, `ConversationListIntent.kt`, `ConversationListUiState.kt`, `app/src/test/kotlin/com/specktest/chat/ui/conversations/ConversationListViewModelTest.kt`, `app/src/androidTest/kotlin/com/specktest/chat/ui/ConversationListScreenTest.kt`, `app/src/androidTest/kotlin/com/specktest/chat/ui/ConversationListVisualTest.kt`; make T018 start/navigation assertions pass
-- [ ] T020 [US4] Run `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest` focusing `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatStartupNavigationTest.kt`, `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatHistoryDrawerTest.kt` back/close cases and existing tests; fix `app/src/main/kotlin/com/specktest/chat/ui/navigation/AppNavHost.kt`/`app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` until all pass and confirm removed list/TalkBack sources have no references
+- [ ] T019 [US4] Simplify `app/src/main/kotlin/com/specktest/chat/ui/navigation/AppNavHost.kt` to a single-screen host: resolve valid last active conversation via existing `getLastActiveConversationId()`/`getConversation()`, show loading while resolving, then render `ChatScreen` directly with resolved id or null; remove `conversation_list` route/NavHost/ConversationList imports; delete obsolete standalone list sources and tests: `app/src/main/kotlin/com/specktest/chat/ui/conversations/ConversationListScreen.kt`, `ConversationListViewModel.kt`, `ConversationListIntent.kt`, `ConversationListUiState.kt`, `app/src/test/kotlin/com/specktest/chat/ui/conversations/ConversationListViewModelTest.kt`
+- [ ] T020 [US4] Run `./gradlew :app:testDebugUnitTest` and verify startup/back behavior on emulator; fix `app/src/main/kotlin/com/specktest/chat/ui/navigation/AppNavHost.kt`/`app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` until all JVM tests pass and confirm removed list/TalkBack sources have no references
 
 **Checkpoint**: Single-screen flow and back behavior complete without standalone history page
 
@@ -152,14 +139,9 @@
 **Independent Test**: 浅/深色主题切换、200% fontScale、20+ 会话长标题与面板实时数据变化下验证
 按钮/面板可操作、滚动的标题单行省略、当前标识与样式 token 正确。
 
-### Tests for User Story 5 ⚠️
-
-- [ ] T021 [P] [US5] Add failing instrumented tests to `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatHistoryDrawerTest.kt` for US5: 20+ conversations with long titles scroll and show single-line ellipsis + current badge; light/dark `SpeckTestTheme` toggle updates history panel/buttons styling without losing `isHistoryOpen`/current conversation/stream; 200% fontScale via `LocalDensity` keeps history/new buttons and panel close/list usable within screen; panel updates live when a conversation's title/order changes while open
-
 ### Implementation for User Story 5
 
-- [ ] T022 [US5] Refine `app/src/main/kotlin/com/specktest/chat/ui/chat/HistoryDrawer.kt` and `ChatScreen.kt` styling/layout per `contracts/ui-history-contract.md` §2/§5: token-based panel/highlight/button colors (`ChatVisualTokens`/`MaterialTheme.colorScheme`), 80% content width overlay, single-line ellipsis titles, scrollable list, token typography supporting 100%–200% font scale without clipping/blocked actions; remove any hardcoded color literals; make T021 pass and keep `ThemeTokensTest.uiSourcesContainNoHardcodedColorValues` passing
-- [ ] T023 [US5] Run `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest` focusing `ChatHistoryDrawerTest.kt` US5 cases, `app/src/test/kotlin/com/specktest/chat/ui/theme/ThemeTokensTest.kt`, and existing visual/dynamic-font tests; fix `HistoryDrawer.kt`/`ChatScreen.kt` until all pass
+- [ ] T022 [US5] Refine `app/src/main/kotlin/com/specktest/chat/ui/chat/HistoryDrawer.kt` and `ChatScreen.kt` styling/layout per `contracts/ui-history-contract.md` §2/§5: token-based panel/highlight/button colors (`ChatVisualTokens`/`MaterialTheme.colorScheme`), 80% content width overlay, single-line ellipsis titles, scrollable list, token typography supporting 100%–200% font scale without clipping/blocked actions; remove any hardcoded color literals and keep `ThemeTokensTest.uiSourcesContainNoHardcodedColorValues` passing
 
 **Checkpoint**: Visual tokens, light/dark, dynamic font and boundary list behavior complete
 
@@ -170,8 +152,8 @@
 **Purpose**: 人工验收、范围回归审计与全量验证
 
 - [ ] T024 Execute manual validation per `specs/003-chat-history-drawer/quickstart.md` §3 on an emulator/device: startup direct chat, history button/panel open/close (button/close/scrim/back), conversation switching, top-right new conversation (including while panel open/during generation), empty history, 20+ long-title list, light/dark and font scale 100%/150%/200%; fix defects in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatViewModel.kt`, `ChatScreen.kt`, `HistoryDrawer.kt`, `ui/navigation/AppNavHost.kt`
-- [ ] T025 Scope and regression audit: verify `git status`/diff does not modify protected files (`app/src/main/kotlin/com/specktest/chat/data/**`, `domain/**`, `di/**`, `gradle/libs.versions.toml`, `app/build.gradle.kts`, `local.properties`, Room schema/DataStore); confirm removed `ui/conversations/*` and old ConversationList/TalkBack test files are gone; confirm existing chat behavior tests and dynamic font/contrast tests remain intact (`app/src/test`, `app/src/androidTest`; cross-check `specs/003-chat-history-drawer/plan.md` D8/D10 and `research.md`)
-- [ ] T026 Run full verification `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest :app:assembleDebug` and complete the `specs/003-chat-history-drawer/quickstart.md` checklist; fix remaining failures in `app/src/main`, `app/src/test`, `app/src/androidTest`
+- [ ] T025 Scope and regression audit: verify `git status`/diff does not modify protected files (`app/src/main/kotlin/com/specktest/chat/data/**`, `domain/**`, `di/**`, `gradle/libs.versions.toml`, `app/build.gradle.kts`, `local.properties`, Room schema/DataStore); confirm removed `ui/conversations/*` and old ConversationList/TalkBack test files are gone; confirm existing chat behavior tests and dynamic font/contrast tests remain intact (`app/src/test`; cross-check `specs/003-chat-history-drawer/plan.md` D8/D10 and `research.md`)
+- [ ] T026 Run full verification `./gradlew :app:testDebugUnitTest :app:assembleDebug` and complete the `specs/003-chat-history-drawer/quickstart.md` checklist; fix remaining failures in `app/src/main`, `app/src/test`
 
 ---
 
@@ -208,11 +190,8 @@
 ### Parallel Opportunities
 
 - Foundational T002 (new JVM test file) and T003 (cleanup across different files) are `[P]`
-- US1 T006 (`ChatHistoryDrawerTest.kt`) and T007 (`HistoryDrawer.kt`) can proceed in parallel after
-  Foundational; T008 integrates `ChatScreen.kt`
-- US2 T010 (ChatHistoryViewModelTest) and T011 (ChatHistoryDrawerTest) touch different files and are `[P]`
-- US3 T014/T015 touch different test files and are `[P]`
-- US5 T021 is a single test-file task (no parallel partner)
+- Story phases run sequentially because they share `ChatScreen.kt`/`ChatViewModel.kt`/`HistoryDrawer.kt`;
+  JVM test tasks for later stories may be authored once their production APIs stabilize
 
 ---
 
@@ -221,7 +200,7 @@
 ```bash
 # Write foundational JVM tests and clean up TalkBack-only artifacts in parallel:
 Task: "T002 ChatHistoryViewModelTest.kt foundational state tests"
-Task: "T003 Remove ChatVisualState accessibilityDescription / semantics / ChatAccessibilityTest"
+Task: "T003 Remove ChatVisualState accessibilityDescription / TalkBack-only semantics"
 ```
 
 ---

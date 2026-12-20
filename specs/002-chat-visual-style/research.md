@@ -81,7 +81,7 @@
   （视觉上通过 Material 3 禁用色呈现），不改变任何发送/停止逻辑。
 - 保留 `testTag("chat_input")` 与按钮文案“发送”/“停止”。
 
-**Rationale**: 满足 FR-006 及现有行为契约（`contracts/ui-contract.md` 与 UI 测试依赖文案/
+**Rationale**: 满足 FR-006 及现有行为契约（`contracts/ui-contract.md` 与界面依赖文案/
 标签）；Material 3 输入框与按钮自带动态字体与状态层支持。
 
 **Alternatives considered**:
@@ -150,9 +150,8 @@ Compose 响应系统主题是现成能力，不额外实现状态。
 - 输入框保留多行 `maxLines = 4`（内部可滚动），按钮与状态行不设固定高度；自定义点击区域
   使用 `minimumInteractiveComponentSize()` 或 `sizeIn(minWidth = 48.dp, minHeight = 48.dp)`
   保证放大字号下触控目标与文本不被裁切。
-- 在仪器化测试中通过 `CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f))`
-  包裹界面验证 200% 字体下关键节点存在、可点击且布局不超出屏幕；quickstart 另在模拟器系统
-  设置中切换字体缩放进行人工验收。
+- 在模拟器系统设置中切换字体缩放 100%/150%/200%，人工验证界面关键节点存在、可点击且
+  布局不超出屏幕（见 `quickstart.md`）。
 
 **Rationale**: 满足 FR-016 与 SC-004；使用主题 typography 是 Material 3 与 Compose 处理
 动态字号的标准方式；不设固定高度可避免最大字号下文字被裁切。
@@ -172,7 +171,7 @@ Compose 响应系统主题是现成能力，不额外实现状态。
   “已中断”），但不使用 `clearAndSetSemantics` 清除子节点文本，以免破坏现有测试文本查询。
 - 发送中/加载中进度指示器提供 `contentDescription`（如“发送中”“加载中”），避免仅靠颜色
   传递状态；失败/停止/中断状态同时有文字标签（不仅依赖颜色）。
-- 保持现有测试文本与标签不变；新增语义断言在 `ChatAccessibilityTest` 中验证
+- 保持现有测试文本与标签不变；语义名称/角色/触控目标通过界面实现与人工验收确认
   `SemanticsProperties.ContentDescription`、`Role`、节点触控尺寸与操作可用性。
 
 **Rationale**: 满足 FR-017/SC-005；保留子节点文本可同时通过现有 `onNodeWithText` 测试与
@@ -199,13 +198,10 @@ TalkBack 语义检查，降低回归风险。
 ## D9. 验证与截图策略
 
 **Decision**:
-- 自动化验证分三层：
+- 验证分两层：
   1. JVM 单元测试：token 映射、对比度计算、字体/形状常量、`MessageUiModel.visualState()`
-     派生、现有全部 48 个单元测试回归；
-  2. 仪器化 Compose 测试：全状态呈现（空态/发送中/流式中/失败/停止/中断/长消息/多轮）、
-     气泡对齐/几何 token 断言（通过 semantics bounds 与 testTag 检查左右位置）、TalkBack
-     语义/触控目标、200% fontScale 布局与操作、会话列表一致性；现有 10 个仪器化测试回归；
-  3. 人工截图对比（quickstart）：在浅色与深色下分别截取空态/发送中/流式中/失败/长消息/
+     派生、现有全部 JVM 单元测试回归；
+  2. 人工截图对比（quickstart）：在浅色与深色下分别截取空态/发送中/流式中/失败/长消息/
      多轮等状态截图并逐项核对 token 与几何规则。
 - 不引入 Paparazzi/Roborazzi 等截图库（避免新依赖与基准图片维护成本）；截图由模拟器
   `adb exec-out screencap -p` 捕获用于人工对比（截图中仅使用合成测试内容，不含密钥或真实数据）。

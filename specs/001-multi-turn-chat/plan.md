@@ -31,8 +31,7 @@ Gradle 8.9、AGP 8.7.3、KSP 2.0.21-1.0.28。不引入 Hilt、第三方 MVI 框�
 上次打开的会话 ID）；模型配置读取自 `BuildConfig`（由 `local.properties` 注入）。
 
 **Testing**: JUnit 4.13.2、kotlinx-coroutines-test 1.9.0、OkHttp MockWebServer 4.12.0（JVM
-单元测试）；Room 内存数据库 + Android 仪器化测试；Compose UI Test（`compose-ui-test-junit4`、
-androidx.test.ext:junit 1.2.1）。遵循测试优先：先写测试并观察失败，再实现生产代码。
+单元测试）。遵循测试优先：先写测试并观察失败，再实现生产代码。
 
 **Target Platform**: Android 手机应用；`minSdk 26`（Android 8.0）、`targetSdk 35`、
 `compileSdk 35`；仅支持竖屏手机形态。调试用本地模型接口（OpenAI 兼容 SSE），无需账号。
@@ -73,7 +72,7 @@ androidx.test.ext:junit 1.2.1）。遵循测试优先：先写测试并观察失
 | Retrofit / OkHttp | 2.11.0 / 4.12.0 | SSE 流式 HTTP 调用与取消 |
 | kotlinx-serialization-json | 1.7.3 | 解析 SSE JSON 载荷，编译期安全 |
 | DataStore Preferences | 1.1.1 | 上次活跃会话等非敏感偏好 |
-| 测试库 | JUnit 4.13.2、coroutines-test 1.9.0、MockWebServer 4.12.0、compose-ui-test-junit4、androidx.test.ext:junit 1.2.1 | 单元/集成/UI 测试 |
+| 测试库 | JUnit 4.13.2、coroutines-test 1.9.0、MockWebServer 4.12.0 | JVM 单元测试 |
 
 ## Constitution Check
 
@@ -161,10 +160,6 @@ app/
     │   ├── repository/ChatRepositoryImplTest.kt
     │   ├── ui/chat/ChatViewModelTest.kt
     │   └── ui/conversations/ConversationListViewModelTest.kt
-    └── androidTest/kotlin/com/specktest/chat/
-        ├── data/ChatPersistenceAndRecoveryTest.kt
-        ├── ui/ChatScreenTest.kt
-        └── ui/ConversationListScreenTest.kt
 build.gradle.kts
 settings.gradle.kts
 gradle.properties

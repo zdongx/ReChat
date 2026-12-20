@@ -11,6 +11,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.specktest.chat.InMemoryPreferences
+import com.specktest.chat.ScriptedModelCompletionClient
 import com.specktest.chat.ScriptedModelStreamClient
 import com.specktest.chat.TestLogger
 import com.specktest.chat.config.ModelConfig
@@ -18,9 +19,11 @@ import com.specktest.chat.data.local.AppDatabase
 import com.specktest.chat.data.local.RoomTransactionRunner
 import com.specktest.chat.data.local.entities.MessageEntity
 import com.specktest.chat.data.repository.ChatRepositoryImpl
+import com.specktest.chat.data.repository.ContextSummaryGenerator
 import com.specktest.chat.domain.StreamEvent
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.MessageStatus
+import com.specktest.chat.domain.repository.SendMessageOutcome
 import com.specktest.chat.ui.chat.ChatScreen
 import com.specktest.chat.ui.chat.ChatViewModel
 import com.specktest.chat.ui.theme.SpeckTestTheme
@@ -60,6 +63,8 @@ class ChatScreenTest {
             streamClient = streamClient,
             transactionRunner = RoomTransactionRunner(db),
             logger = TestLogger,
+            summaryDao = db.contextSummaryDao(),
+            summaryGenerator = ContextSummaryGenerator(ScriptedModelCompletionClient()),
         )
     }
 
@@ -74,6 +79,9 @@ class ChatScreenTest {
             if (event is StreamEvent.Completed || event is StreamEvent.Failed) break
         }
     }
+
+    private suspend fun send(conversationId: Long, text: String) =
+        (repository.sendMessage(conversationId, text) as SendMessageOutcome.Sent).result
 
     private fun waitForText(text: String, timeoutMs: Long = 5_000) {
         composeRule.waitUntil(timeoutMillis = timeoutMs) {

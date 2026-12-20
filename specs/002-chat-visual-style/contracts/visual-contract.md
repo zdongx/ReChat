@@ -106,15 +106,10 @@
 
 ## 7. 验证契约
 
-- 现有 `app/src/test` 下 48 个单元测试与 `app/src/androidTest` 下 10 个仪器化测试必须全部
-  通过且行为断言不被修改/放宽。
-- 新增测试必须覆盖：
+- 现有 `app/src/test` 下 JVM 单元测试必须全部通过且行为断言不被修改/放宽。
+- 新增 JVM 单元测试必须覆盖：
   - `ThemeTokensTest`：浅/深色 token 映射与 WCAG 对比度阈值；
   - `ChatVisualStateTest`：`SENDING/STREAMING/COMPLETED/STOPPED/FAILED/INTERRUPTED`
-    派生规则；
-  - `ChatVisualStyleTest`：空态/加载/发送中/流式中/失败/停止/中断/长消息/多轮样式锚点、
-    气泡左右对齐几何（testTag 容器 bounds）；
-  - `ChatAccessibilityTest`：语义名称/角色/触控目标、200% fontScale 下可操作且关键内容存在；
-  - `ConversationListVisualTest`：空态复用、配色/顶部栏一致、无登录/语音/图片入口。
+    派生规则。
 - 人工截图对比由 `quickstart.md` 定义：浅色与深色各覆盖空态、发送中、流式中、失败、
   长消息、多轮对话，均使用合成测试文本。

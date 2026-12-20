@@ -1,21 +1,28 @@
 package com.specktest.chat
 
 import com.specktest.chat.config.ModelConfig
+import com.specktest.chat.data.local.ContextSummaryDao
 import com.specktest.chat.data.local.ConversationDao
 import com.specktest.chat.data.local.MessageDao
 import com.specktest.chat.data.local.TransactionRunner
+import com.specktest.chat.data.local.entities.ContextSummaryEntity
 import com.specktest.chat.data.local.entities.ConversationEntity
 import com.specktest.chat.data.local.entities.MessageEntity
 import com.specktest.chat.data.prefs.AppPreferences
 import com.specktest.chat.data.remote.ChatMessageDto
+import com.specktest.chat.data.remote.CompletionResult
+import com.specktest.chat.data.remote.ModelCompletionClient
 import com.specktest.chat.data.remote.ModelStreamClient
 import com.specktest.chat.domain.StreamEvent
+import com.specktest.chat.domain.models.ContextUsage
 import com.specktest.chat.domain.models.Conversation
 import com.specktest.chat.domain.models.DEFAULT_CONVERSATION_TITLE
 import com.specktest.chat.domain.models.Message
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.MessageStatus
 import com.specktest.chat.domain.repository.ChatRepository
+import com.specktest.chat.domain.repository.ManualCompactionOutcome
+import com.specktest.chat.domain.repository.SendMessageOutcome
 import com.specktest.chat.domain.repository.SendMessageResult
 import com.specktest.chat.logging.AppLogger
 import kotlinx.coroutines.Dispatchers
@@ -207,14 +214,18 @@ class FakeChatRepository : ChatRepository {
 
     var defaultStream: Flow<StreamEvent> = flowOf(StreamEvent.Completed)
     var createConversationError: Throwable? = null
-    var sendHandler: ((Long, String) -> SendMessageResult?)? = null
+    var sendHandler: ((Long, String) -> SendMessageOutcome?)? = null
     var retryResult: Boolean = true
     var stopHandler: (suspend (Long, Long, String) -> Unit)? = null
+    val contextUsageByConversation = MutableStateFlow<Map<Long, ContextUsage>>(emptyMap())
+    var compactHandler: (suspend (Long) -> ManualCompactionOutcome)? = null
+    var compactOutcome: ManualCompactionOutcome = ManualCompactionOutcome.Completed
 
     val sentMessages = mutableListOf<Pair<Long, String>>()
     val stopCalls = mutableListOf<Triple<Long, Long, String>>()
     val retryCalls = mutableListOf<Pair<Long, Long>>()
     val streamCalls = mutableListOf<Pair<Long, Long>>()
+    val compactCalls = mutableListOf<Long>()
     var createConversationCalls = 0
     var sendCalls = 0
 
@@ -278,11 +289,11 @@ class FakeChatRepository : ChatRepository {
         return count
     }
 
-    override suspend fun sendMessage(conversationId: Long, text: String): SendMessageResult? {
+    override suspend fun sendMessage(conversationId: Long, text: String): SendMessageOutcome {
         sendCalls++
-        if (text.isBlank()) return null
-        sendHandler?.let { handler -> return handler(conversationId, text) }
-        if (conversationsFlow.value.none { it.id == conversationId }) return null
+        if (text.isBlank()) return SendMessageOutcome.Ignored
+        sendHandler?.let { handler -> return handler(conversationId, text) ?: SendMessageOutcome.Ignored }
+        if (conversationsFlow.value.none { it.id == conversationId }) return SendMessageOutcome.Ignored
 
         val now = 2_000L + nextMessageId
         val userId = nextMessageId++
@@ -322,7 +333,7 @@ class FakeChatRepository : ChatRepository {
             }
         }
         sentMessages += conversationId to text
-        return SendMessageResult(user, assistant)
+        return SendMessageOutcome.Sent(SendMessageResult(user, assistant))
     }
 
     override fun streamAssistantReply(conversationId: Long, assistantMessageId: Long): Flow<StreamEvent> {
@@ -337,6 +348,8 @@ class FakeChatRepository : ChatRepository {
                         content.append(event.text)
                         emit(event)
                     }
+
+                    StreamEvent.Compacting -> emit(event)
 
                     StreamEvent.Completed -> {
                         updateMessage(conversationId, assistantMessageId) {
@@ -417,6 +430,22 @@ class FakeChatRepository : ChatRepository {
         return true
     }
 
+    override fun observeContextUsage(conversationId: Long): Flow<ContextUsage> =
+        contextUsageByConversation.map { usages ->
+            usages[conversationId] ?: ContextUsage(usagePercent = 0, isCompacted = false, canCompact = false)
+        }
+
+    override suspend fun compactContext(conversationId: Long): ManualCompactionOutcome {
+        compactCalls += conversationId
+        compactHandler?.let { return it(conversationId) }
+        return compactOutcome
+    }
+
+    fun setContextUsage(conversationId: Long, usage: ContextUsage) {
+        contextUsageByConversation.value =
+            contextUsageByConversation.value + (conversationId to usage)
+    }
+
     fun addConversation(conversation: Conversation) {
         if (conversation.id >= nextConversationId) nextConversationId = conversation.id + 1
         conversationsFlow.value = conversationsFlow.value + conversation
@@ -426,5 +455,48 @@ class FakeChatRepository : ChatRepository {
         val maxId = messages.maxOfOrNull { it.id } ?: 0L
         if (maxId >= nextMessageId) nextMessageId = maxId + 1
         messagesByConversation.value = messagesByConversation.value + (conversationId to messages)
+    }
+}
+
+
+class FakeContextSummaryDao : ContextSummaryDao {
+    private val state = MutableStateFlow<Map<Long, ContextSummaryEntity>>(emptyMap())
+
+    override fun observeSummary(conversationId: Long): Flow<ContextSummaryEntity?> =
+        state.map { it[conversationId] }
+
+    override suspend fun getSummary(conversationId: Long): ContextSummaryEntity? =
+        state.value[conversationId]
+
+    override suspend fun upsert(entity: ContextSummaryEntity) {
+        state.value = state.value + (entity.conversationId to entity)
+    }
+
+    fun snapshot(): List<ContextSummaryEntity> = state.value.values.toList()
+
+    fun clear() {
+        state.value = emptyMap()
+    }
+}
+
+class FakeModelCompletionClient(
+    var handler: suspend (ModelConfig, List<ChatMessageDto>) -> CompletionResult = { _, _ ->
+        CompletionResult.Success("较早对话摘要")
+    },
+) : ModelCompletionClient {
+    val calls = mutableListOf<Pair<ModelConfig, List<ChatMessageDto>>>()
+
+    val callCount: Int
+        get() = calls.size
+
+    val lastMessages: List<ChatMessageDto>?
+        get() = calls.lastOrNull()?.second
+
+    override suspend fun complete(
+        config: ModelConfig,
+        messages: List<ChatMessageDto>,
+    ): CompletionResult {
+        calls += config to messages
+        return handler(config, messages)
     }
 }

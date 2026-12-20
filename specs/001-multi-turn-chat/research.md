@@ -171,12 +171,12 @@ OkHttp 调用是释放资源的可靠方式，符合宪法 VI、VII。
 ## D8. 测试策略与需求映射（测试优先）
 
 **Decision**: 先写测试并观察失败，再实现。JVM 单元测试使用 JUnit 4 + coroutines-test +
-MockWebServer + 内存假仓库；数据库与 Compose UI 使用 androidTest（模拟器/真机，API 26+）。
+MockWebServer + 内存假仓库（JVM 单元测试）。
 
 | 需求 | 对应自动化测试 |
 |---|---|
-| FR-001 创建会话 | `ConversationListViewModelTest`（创建/选中新会话）；`ChatPersistenceAndRecoveryTest`（会话隔离） |
-| FR-002 输入并发送 | `ChatViewModelTest`（发送清空输入并显示用户消息）；`ChatScreenTest`（输入发送交互） |
+| FR-001 创建会话 | `ConversationListViewModelTest`（创建/选中新会话）；`ChatRepositoryImplTest`（会话隔离） |
+| FR-002 输入并发送 | `ChatViewModelTest`（发送清空输入并显示用户消息）；`ChatRepositoryImplTest`（写入用户消息与占位） |
 | FR-003 拒绝空/空白消息 | `ChatViewModelTest`（空/空白不发送）；`ChatRepositoryImplTest`（不发请求不落库） |
 | FR-004 用户消息立即显示 | `ChatViewModelTest`（发送后未收到回复前用户消息已在 State 中） |
 | FR-005 增量流式展示 | `ModelStreamClientTest`（MockWebServer SSE 多事件逐条产出 Delta）；`ChatViewModelTest`（逐条追加） |
@@ -184,18 +184,18 @@ MockWebServer + 内存假仓库；数据库与 Compose UI 使用 androidTest（�
 | FR-007 单生成/禁发送/保留输入 | `ChatViewModelTest`（生成中 Send 被忽略、输入保留、isGenerating） |
 | FR-008 多轮上下文与隔离 | `ChatRepositoryImplTest`（上下文按序含全部历史、过滤其他会话）；`ConversationListViewModelTest` |
 | FR-009 停止生成 | `ChatViewModelTest`（Stop 取消 Job）；`ModelStreamClientTest`（取消关闭 Call/流） |
-| FR-010 停止保留部分/无空消息 | `ChatViewModelTest` + `ChatPersistenceAndRecoveryTest`（有内容→STOPPED，无内容→删除占位） |
+| FR-010 停止保留部分/无空消息 | `ChatViewModelTest` + `ChatRepositoryImplTest`（有内容→STOPPED，无内容→删除占位） |
 | FR-011 失败提示与重试入口 | `ModelStreamClientTest`（非 2xx、错误载荷、意外 EOF）；`ChatViewModelTest`（FAILED 状态可重试） |
 | FR-012 重试不重复用户消息 | `ChatRepositoryImplTest`（重试后仅一条用户消息） |
 | FR-013 重试替换 AI 回复 | `ChatRepositoryImplTest` + `ChatViewModelTest`（替换同一条消息、不追加第二条） |
 | FR-014 忽略重复操作 | `ChatViewModelTest`（连续 Send/Retry 只产生一次请求） |
-| FR-015 状态可区分展示 | `ChatViewModelTest`（状态映射）；`ChatScreenTest`（各状态 UI 标识） |
-| FR-016 本地保存与恢复 | `ChatPersistenceAndRecoveryTest`（Room 重启恢复内容/顺序/状态）；DataStore 恢复活跃会话 |
-| FR-017 进程中断恢复 | `ChatPersistenceAndRecoveryTest`（启动时 GENERATING→INTERRUPTED 且可重试） |
-| FR-018 会话列表与切换 | `ConversationListViewModelTest`；`ConversationListScreenTest` |
+| FR-015 状态可区分展示 | `ChatViewModelTest`（状态与文案映射） |
+| FR-016 本地保存与恢复 | `ChatRepositoryImplTest`（持久化映射与恢复内容/顺序/状态）；DataStore 恢复活跃会话 |
+| FR-017 进程中断恢复 | `ChatRepositoryImplTest`（启动时 GENERATING→INTERRUPTED 且可重试） |
+| FR-018 会话列表与切换 | `ConversationListViewModelTest` |
 | FR-019 排序与标题 | `ConversationListViewModelTest` / DAO 测试（updatedAt 降序）；仓库测试（自动标题） |
 | FR-020 切换时停止原生成 | `ChatViewModelTest`（生成中切换会话→原会话 STOPPED） |
-| FR-021 无需账号登录 | `ChatScreenTest` / `ConversationListScreenTest`（无登录入口，直接可用） |
+| FR-021 无需账号登录 | 界面结构检查（无登录入口，直接可用） |
 
 **Rationale**: 逐条 FR 有可执行的自动化验证，满足宪法 II 与规格验收标准。
 

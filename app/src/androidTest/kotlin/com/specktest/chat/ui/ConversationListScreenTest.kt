@@ -9,12 +9,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.specktest.chat.InMemoryPreferences
+import com.specktest.chat.ScriptedModelCompletionClient
 import com.specktest.chat.ScriptedModelStreamClient
 import com.specktest.chat.TestLogger
 import com.specktest.chat.config.ModelConfig
 import com.specktest.chat.data.local.AppDatabase
 import com.specktest.chat.data.local.RoomTransactionRunner
 import com.specktest.chat.data.repository.ChatRepositoryImpl
+import com.specktest.chat.data.repository.ContextSummaryGenerator
 import com.specktest.chat.ui.conversations.ConversationListScreen
 import com.specktest.chat.ui.conversations.ConversationListViewModel
 import com.specktest.chat.ui.theme.SpeckTestTheme
@@ -50,6 +52,8 @@ class ConversationListScreenTest {
             streamClient = ScriptedModelStreamClient(),
             transactionRunner = RoomTransactionRunner(db),
             logger = TestLogger,
+            summaryDao = db.contextSummaryDao(),
+            summaryGenerator = ContextSummaryGenerator(ScriptedModelCompletionClient()),
         )
     }
 

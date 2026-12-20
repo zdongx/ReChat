@@ -1,8 +1,10 @@
 package com.specktest.chat.repository
 
 import com.specktest.chat.FakeAppPreferences
+import com.specktest.chat.FakeContextSummaryDao
 import com.specktest.chat.FakeConversationDao
 import com.specktest.chat.FakeMessageDao
+import com.specktest.chat.FakeModelCompletionClient
 import com.specktest.chat.FakeModelStreamClient
 import com.specktest.chat.ImmediateTransactionRunner
 import com.specktest.chat.NoopLogger
@@ -10,11 +12,14 @@ import com.specktest.chat.config.ModelConfig
 import com.specktest.chat.data.local.entities.MessageEntity
 import com.specktest.chat.data.remote.ChatMessageDto
 import com.specktest.chat.data.repository.ChatRepositoryImpl
+import com.specktest.chat.data.repository.ContextSummaryGenerator
 import com.specktest.chat.data.repository.deriveConversationTitle
 import com.specktest.chat.domain.StreamEvent
 import com.specktest.chat.domain.StreamFailure
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.MessageStatus
+import com.specktest.chat.domain.repository.SendMessageOutcome
+import com.specktest.chat.domain.repository.SendMessageResult
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -39,6 +44,8 @@ class ChatRepositoryImplTest {
         val messageDao = FakeMessageDao()
         val preferences = FakeAppPreferences()
         val streamClient = FakeModelStreamClient()
+        val summaryDao = FakeContextSummaryDao()
+        val completionClient = FakeModelCompletionClient()
         private var currentTime = 1_000L
         val repo = ChatRepositoryImpl(
             conversationDao = conversationDao,
@@ -48,12 +55,20 @@ class ChatRepositoryImplTest {
             streamClient = streamClient,
             transactionRunner = ImmediateTransactionRunner(),
             logger = NoopLogger,
+            summaryDao = summaryDao,
+            summaryGenerator = ContextSummaryGenerator(completionClient),
             clock = { currentTime.also { currentTime += 10 } },
         )
 
         fun tick() {
             currentTime += 100
         }
+
+        suspend fun sent(conversationId: Long, text: String): SendMessageResult? =
+            when (val outcome = repo.sendMessage(conversationId, text)) {
+                is SendMessageOutcome.Sent -> outcome.result
+                else -> null
+            }
     }
 
     @Test
@@ -74,8 +89,8 @@ class ChatRepositoryImplTest {
         val env = Env()
         val id = env.repo.createConversation()
 
-        assertNull(env.repo.sendMessage(id, ""))
-        assertNull(env.repo.sendMessage(id, "   "))
+        assertTrue(env.repo.sendMessage(id, "") is SendMessageOutcome.Ignored)
+        assertTrue(env.repo.sendMessage(id, "   ") is SendMessageOutcome.Ignored)
 
         assertTrue(env.messageDao.snapshot().isEmpty())
         assertEquals(0, env.streamClient.callCount)
@@ -87,7 +102,7 @@ class ChatRepositoryImplTest {
         val id = env.repo.createConversation()
         val before = env.repo.getConversation(id)!!
 
-        val result = env.repo.sendMessage(id, "你好")
+        val result = env.sent(id, "你好")
         assertNotNull(result)
         assertEquals(MessageRole.USER, result!!.userMessage.role)
         assertEquals("你好", result.userMessage.content)
@@ -111,7 +126,7 @@ class ChatRepositoryImplTest {
         val env = Env()
         val id = env.repo.createConversation()
         val longText = "这是一个非常非常长的用户消息，用来验证标题截断规则是否正确生效"
-        env.repo.sendMessage(id, longText)
+        env.sent(id, longText)
 
         val title = env.repo.getConversation(id)!!.title
         assertEquals(longText.take(20) + "…", title)
@@ -125,7 +140,7 @@ class ChatRepositoryImplTest {
     fun `streamAssistantReply sends history without placeholder and persists completed content`() = runTest {
         val env = Env()
         val id = env.repo.createConversation()
-        val started = env.repo.sendMessage(id, "你好")!!
+        val started = env.sent(id, "你好")!!
         env.streamClient.streamHandler = { _, _ ->
             flowOf(
                 StreamEvent.Delta("你"),
@@ -153,7 +168,7 @@ class ChatRepositoryImplTest {
     fun `streamAssistantReply maps failure to FAILED while retaining partial content`() = runTest {
         val env = Env()
         val id = env.repo.createConversation()
-        val started = env.repo.sendMessage(id, "hi")!!
+        val started = env.sent(id, "hi")!!
         env.streamClient.streamHandler = { _, _ ->
             flowOf(
                 StreamEvent.Delta("半"),
@@ -174,7 +189,7 @@ class ChatRepositoryImplTest {
     fun `streamAssistantReply without terminal event emits Failed and persists FAILED`() = runTest {
         val env = Env()
         val id = env.repo.createConversation()
-        val started = env.repo.sendMessage(id, "hi")!!
+        val started = env.sent(id, "hi")!!
         env.streamClient.streamHandler = { _, _ -> flowOf(StreamEvent.Delta("x")) }
 
         val events = env.repo.streamAssistantReply(id, started.assistantMessage.id).toList()
@@ -191,11 +206,11 @@ class ChatRepositoryImplTest {
     fun `multi turn context includes all prior messages in order and isolates conversations`() = runTest {
         val env = Env()
         val convA = env.repo.createConversation()
-        val first = env.repo.sendMessage(convA, "第一轮")!!
+        val first = env.sent(convA, "第一轮")!!
         env.streamClient.streamHandler = { _, _ -> flowOf(StreamEvent.Delta("回复一"), StreamEvent.Completed) }
         env.repo.streamAssistantReply(convA, first.assistantMessage.id).toList()
 
-        val second = env.repo.sendMessage(convA, "第二轮")!!
+        val second = env.sent(convA, "第二轮")!!
         env.streamClient.streamHandler = { _, _ -> flowOf(StreamEvent.Completed) }
         env.repo.streamAssistantReply(convA, second.assistantMessage.id).toList()
 
@@ -209,7 +224,7 @@ class ChatRepositoryImplTest {
         )
 
         val convB = env.repo.createConversation()
-        val other = env.repo.sendMessage(convB, "另一个会话")!!
+        val other = env.sent(convB, "另一个会话")!!
         env.repo.streamAssistantReply(convB, other.assistantMessage.id).toList()
         assertEquals(
             listOf(ChatMessageDto("user", "另一个会话")),
@@ -221,7 +236,7 @@ class ChatRepositoryImplTest {
     fun `cancelling streamAssistantReply persists partial content as STOPPED`() = runTest {
         val env = Env()
         val id = env.repo.createConversation()
-        val started = env.repo.sendMessage(id, "hi")!!
+        val started = env.sent(id, "hi")!!
         env.streamClient.streamHandler = { _, _ ->
             flow {
                 emit(StreamEvent.Delta("部分"))
@@ -244,13 +259,13 @@ class ChatRepositoryImplTest {
     fun `stopGeneration persists partial content and deletes placeholder when empty`() = runTest {
         val env = Env()
         val id = env.repo.createConversation()
-        val started1 = env.repo.sendMessage(id, "one")!!
+        val started1 = env.sent(id, "one")!!
         env.repo.stopGeneration(id, started1.assistantMessage.id, "保留")
         val stopped = env.messageDao.getById(started1.assistantMessage.id)!!
         assertEquals("保留", stopped.content)
         assertEquals(MessageStatus.STOPPED, stopped.status)
 
-        val started2 = env.repo.sendMessage(id, "two")!!
+        val started2 = env.sent(id, "two")!!
         env.repo.stopGeneration(id, started2.assistantMessage.id, "")
         assertNull(env.messageDao.getById(started2.assistantMessage.id))
     }
@@ -259,7 +274,7 @@ class ChatRepositoryImplTest {
     fun `retryMessage only accepts the last FAILED or INTERRUPTED assistant message`() = runTest {
         val env = Env()
         val id = env.repo.createConversation()
-        val started = env.repo.sendMessage(id, "hi")!!
+        val started = env.sent(id, "hi")!!
         val assistantId = started.assistantMessage.id
 
         // GENERATING is not retryable.
@@ -280,7 +295,7 @@ class ChatRepositoryImplTest {
         assertTrue(!env.repo.retryMessage(id, assistantId))
 
         val id2 = env.repo.createConversation()
-        val started2 = env.repo.sendMessage(id2, "hi2")!!
+        val started2 = env.sent(id2, "hi2")!!
         env.messageDao.updateContentAndStatus(
             started2.assistantMessage.id,
             "partial2",
@@ -297,7 +312,7 @@ class ChatRepositoryImplTest {
     fun `retry requires retryable status and keeps destination message id`() = runTest {
         val env = Env()
         val id = env.repo.createConversation()
-        val started = env.repo.sendMessage(id, "问题")!!
+        val started = env.sent(id, "问题")!!
         val assistantId = started.assistantMessage.id
         env.messageDao.updateContentAndStatus(assistantId, "旧内容", MessageStatus.FAILED, 5_000L)
 
@@ -322,9 +337,9 @@ class ChatRepositoryImplTest {
     fun `markGeneratingAsInterrupted only updates generating messages`() = runTest {
         val env = Env()
         val id = env.repo.createConversation()
-        val started = env.repo.sendMessage(id, "hi")!!
+        val started = env.sent(id, "hi")!!
         env.messageDao.updateContentAndStatus(started.assistantMessage.id, "done", MessageStatus.COMPLETED, 2_000L)
-        val second = env.repo.sendMessage(id, "again")!!
+        val second = env.sent(id, "again")!!
 
         val count = env.repo.markGeneratingAsInterrupted()
         assertEquals(1, count)
@@ -352,7 +367,7 @@ class ChatRepositoryImplTest {
         assertEquals(listOf(second, first), list.map { it.id })
 
         env.tick()
-        env.repo.sendMessage(first, "更新第一个会话")
+        env.sent(first, "更新第一个会话")
         list = env.repo.observeConversations().first()
         assertEquals(listOf(first, second), list.map { it.id })
     }

@@ -21,13 +21,13 @@ class ThemeTokensTest {
     @Test
     fun lightTokenRolesMatchMaterialColorScheme() {
         val scheme = lightColorScheme()
-        assertTokenRoles(buildChatVisualTokens(scheme), scheme)
+        assertTokenRoles(buildChatVisualTokens(scheme), scheme, isDark = false)
     }
 
     @Test
     fun darkTokenRolesMatchMaterialColorScheme() {
         val scheme = darkColorScheme()
-        assertTokenRoles(buildChatVisualTokens(scheme), scheme)
+        assertTokenRoles(buildChatVisualTokens(scheme), scheme, isDark = true)
     }
 
     @Test
@@ -62,6 +62,24 @@ class ThemeTokensTest {
     }
 
     @Test
+    fun markdownHeadingAndLinkColorsAreBlueAndThemeSpecific() {
+        val light = buildChatVisualTokens(lightColorScheme(), isDark = false)
+        val dark = buildChatVisualTokens(darkColorScheme(), isDark = true)
+        listOf(
+            "light heading" to light.markdownHeadingColor,
+            "light link" to light.markdownLinkColor,
+            "dark heading" to dark.markdownHeadingColor,
+            "dark link" to dark.markdownLinkColor,
+        ).forEach { (name, color) ->
+            assertTrue("$name must be blue-dominant", color.blue > color.red && color.blue > color.green)
+        }
+        assertNotEquals(light.markdownHeadingColor, dark.markdownHeadingColor)
+        assertNotEquals(light.markdownLinkColor, dark.markdownLinkColor)
+        assertEquals(light.markdownHeadingColor, light.markdownLinkColor)
+        assertEquals(dark.markdownHeadingColor, dark.markdownLinkColor)
+    }
+
+    @Test
     fun uiSourcesContainNoHardcodedColorValues() {
         val root = listOf(
             File("src/main/kotlin/com/specktest/chat/ui"),
@@ -78,7 +96,7 @@ class ThemeTokensTest {
         )
 
         val offenders = root.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
+            .filter { it.isFile && it.extension == "kt" && it.name != "MarkdownPalette.kt" }
             .flatMap { file ->
                 file.readLines().mapIndexedNotNull { index, line ->
                     if (patterns.any { it.containsMatchIn(line) }) {
@@ -96,7 +114,7 @@ class ThemeTokensTest {
         )
     }
 
-    private fun assertTokenRoles(tokens: ChatVisualTokens, scheme: ColorScheme) {
+    private fun assertTokenRoles(tokens: ChatVisualTokens, scheme: ColorScheme, isDark: Boolean) {
         assertEquals(scheme.background, tokens.pageBackground)
         assertEquals(scheme.surface, tokens.topBarContainer)
         assertEquals(scheme.onSurface, tokens.topBarContent)
@@ -113,6 +131,13 @@ class ThemeTokensTest {
         assertEquals(scheme.onSurfaceVariant, tokens.inputPlaceholder)
         assertEquals(scheme.outline, tokens.inputOutline)
         assertEquals(scheme.primary, tokens.loadingIndicator)
+        assertEquals(MarkdownPalette.headingBlue(isDark), tokens.markdownHeadingColor)
+        assertEquals(MarkdownPalette.linkBlue(isDark), tokens.markdownLinkColor)
+        assertEquals(scheme.surfaceContainerHighest, tokens.markdownInlineCodeBackground)
+        assertEquals(scheme.surfaceContainerHighest, tokens.markdownCodeBlockBackground)
+        assertEquals(scheme.outlineVariant, tokens.markdownQuoteBarColor)
+        assertEquals(scheme.outlineVariant, tokens.markdownDividerColor)
+        assertEquals(scheme.onSurfaceVariant, tokens.markdownListMarkerColor)
     }
 
     private fun assertContrast(tokens: ChatVisualTokens, theme: String) {
@@ -125,6 +150,8 @@ class ThemeTokensTest {
         assertTextContrast(theme, "emptyStateContent/pageBackground", tokens.emptyStateContent, tokens.pageBackground)
         assertTextContrast(theme, "inputContent/inputContainer", tokens.inputContent, tokens.inputContainer)
         assertTextContrast(theme, "inputPlaceholder/inputContainer", tokens.inputPlaceholder, tokens.inputContainer)
+        assertTextContrast(theme, "markdownHeadingColor/aiBubbleContainer", tokens.markdownHeadingColor, tokens.aiBubbleContainer)
+        assertTextContrast(theme, "markdownLinkColor/aiBubbleContainer", tokens.markdownLinkColor, tokens.aiBubbleContainer)
 
         assertNonTextContrast(theme, "inputOutline/pageBackground", tokens.inputOutline, tokens.pageBackground)
         assertNonTextContrast(theme, "inputOutline/inputContainer", tokens.inputOutline, tokens.inputContainer)

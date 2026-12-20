@@ -11,4 +11,5 @@ sealed interface ChatIntent {
     data object CloseHistory : ChatIntent
     data class SelectConversation(val conversationId: Long) : ChatIntent
     data object NewConversation : ChatIntent
+    data object CompactContext : ChatIntent
 }

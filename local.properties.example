@@ -6,3 +6,7 @@ MODEL_NAME=deepseek/deepseek-v4.1-flash-1214
 # Option A: put the key here (local only).
 MODEL_API_KEY=<your-openrouter-api-key>
 # Option B: leave MODEL_API_KEY empty and export OPENROUTER_API_KEY in the build environment.
+
+# Optional context window size in tokens for context compaction (default 32768 when empty/invalid).
+# Set a small value such as 1024 to quickly trigger and validate context compaction locally.
+# MODEL_CONTEXT_WINDOW=1024

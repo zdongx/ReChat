@@ -16,6 +16,12 @@ object RedactingLogger {
         "durationMs",
         "errorType",
         "source",
+        "messageCount",
+        "coveredCount",
+        "chunkCount",
+        "usagePercent",
+        "fallback",
+        "phase",
     )
 
     fun format(name: String, fields: Map<String, Any?> = emptyMap()): String {

@@ -34,10 +34,9 @@ kotlinx-coroutines 1.9.0、Room 2.6.1、DataStore 1.1.1、navigation-compose 2.8
 （`last_active_conversation_id`）或任何持久化契约；历史面板展示并复用已有会话数据；
 面板开合状态为界面临时状态，不持久化
 
-**Testing**: 现有 JUnit 4 + kotlinx-coroutines-test + MockWebServer + Compose UI Test
-（`compose-ui-test-junit4`、androidx.test.ext:junit、androidx.test:core-ktx）；
-新增 `ChatHistoryViewModelTest`（JVM）与 `ChatHistoryDrawerTest`（仪器化），并调整/删除因移除
-独立会话列表页与返回入口而过时的测试；遵循测试优先，测试先写并观察失败再实现
+**Testing**: 现有 JUnit 4 + kotlinx-coroutines-test + MockWebServer；
+新增 `ChatHistoryViewModelTest`（JVM），并调整/删除因移除独立会话列表页与返回入口而过时的
+测试；遵循测试优先，测试先写并观察失败再实现
 
 **Target Platform**: Android 手机应用（`minSdk 26`、`targetSdk 35`、`compileSdk 35`）；
 支持系统浅色/深色与动态字号
@@ -73,7 +72,7 @@ kotlinx-coroutines 1.9.0、Room 2.6.1、DataStore 1.1.1、navigation-compose 2.8
 | 原则/约束 | 结论 | 计划中的落实方式 |
 |---|---|---|
 | I. 规格驱动开发 | PASS | 计划严格映射 `spec.md` 的 FR-001~FR-024、SC-001~SC-011；不引入规格外功能（删除/重命名/搜索会话、账号等）；规格/计划/任务/代码同变更同步。 |
-| II. 测试优先（不可协商） | PASS | 先写失败的 `ChatHistoryViewModelTest` 与 `ChatHistoryDrawerTest`（覆盖面板开合、排序、切换、新建、生成交互、返回键），再实现 ViewModel/UI；既有消息行为与动态字号/对比度测试作为回归门禁。 |
+| II. 测试优先（不可协商） | PASS | 先写失败的 `ChatHistoryViewModelTest`（覆盖面板开合、排序、切换、新建、生成交互），再实现 ViewModel/UI；既有消息行为与动态字号/对比度 JVM 测试作为回归门禁。 |
 | III. 简洁性 | PASS | 复用现有单 `ChatViewModel` + `ChatUiState` MVI 与 `ChatRepository`，不新建第二套 ViewModel/状态源；历史面板为轻量 Compose overlay，不引入新依赖或新架构；删除被取代的独立列表页代码保持仓库精简。 |
 | IV. 可观测性 | PASS | 不改变现有日志脱敏与错误展示；切换/新建/停止沿用现有仓库事件；新增 UI 不记录消息内容或密钥；测试仅使用合成数据。 |
 | V. 版本与兼容性 | PASS | 不修改依赖版本、数据库 schema、DataStore key、模型接口或流式协议；保留现有行为契约与状态语义；移除的独立会话列表页面仅影响界面流程，按规格 FR-023 仅调整流程相关测试。 |
@@ -135,13 +134,6 @@ app/src/test/kotlin/com/specktest/chat/
 ├── ui/chat/ChatHistoryViewModelTest.kt   # 新增：历史面板/切换/新建/生成交互 JVM 测试
 └── ui/conversations/ConversationListViewModelTest.kt  # 删除（被历史面板逻辑取代）
 
-app/src/androidTest/kotlin/com/specktest/chat/ui/
-├── ChatScreenTest.kt                     # 更新 ChatScreen 调用签名为新接口，行为断言不变
-├── ChatVisualStyleTest.kt                # 更新调用签名并移除已删 TalkBack 语义断言；保留样式/动态字号断言
-├── ChatHistoryDrawerTest.kt              # 新增：历史按钮/面板/切换/新建/返回/空态/长列表仪器化测试
-├── ChatAccessibilityTest.kt              # 删除（依据 2026-12-19 澄清移除 TalkBack 测试）
-├── ConversationListScreenTest.kt         # 删除（独立列表页已移除）
-└── ConversationListVisualTest.kt         # 删除（独立列表页已移除）
 ```
 
 **Structure Decision**: 保持现有单 `app` 模块与 `ui/` 分层。历史会话能力并入对话页

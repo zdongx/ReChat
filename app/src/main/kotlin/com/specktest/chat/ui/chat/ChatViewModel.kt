@@ -7,12 +7,15 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.specktest.chat.domain.StreamEvent
 import com.specktest.chat.domain.StreamFailure
+import com.specktest.chat.domain.models.ContextUsage
 import com.specktest.chat.domain.models.Conversation
 import com.specktest.chat.domain.models.DEFAULT_CONVERSATION_TITLE
 import com.specktest.chat.domain.models.Message
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.MessageStatus
 import com.specktest.chat.domain.repository.ChatRepository
+import com.specktest.chat.domain.repository.ManualCompactionOutcome
+import com.specktest.chat.domain.repository.SendMessageOutcome
 import com.specktest.chat.logging.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -34,7 +37,9 @@ class ChatViewModel(
     private var historyCollectJob: Job? = null
     private var conversationCollectJob: Job? = null
     private var messageCollectJob: Job? = null
+    private var contextUsageJob: Job? = null
     private var generationJob: Job? = null
+    private var manualCompactionJob: Job? = null
 
     private var currentConversationId: Long? = null
     private var handledConversationId: Long? = null
@@ -46,6 +51,11 @@ class ChatViewModel(
     private var loaded: Boolean = false
     private var historyOpen: Boolean = false
     private var historyList: List<HistoryConversationUiModel> = emptyList()
+    private var contextUsage: ContextUsage = ContextUsage(0, false, false)
+    private var compacting: Boolean = false
+    private var inputError: String? = null
+    private var contextNotice: String? = null
+    private var contextTooLongMessageId: Long? = null
     private val conversationMutex = Mutex()
 
     init {
@@ -75,11 +85,13 @@ class ChatViewModel(
             ChatIntent.CloseHistory -> closeHistory()
             is ChatIntent.SelectConversation -> selectConversation(intent.conversationId)
             ChatIntent.NewConversation -> newConversation()
+            ChatIntent.CompactContext -> compactContext()
         }
     }
 
     private fun inputChanged(text: String) {
-        _uiState.value = _uiState.value.copy(inputText = text)
+        inputError = null
+        _uiState.value = _uiState.value.copy(inputText = text, inputError = null)
     }
 
     private fun toggleHistory() {
@@ -242,8 +254,12 @@ class ChatViewModel(
     private fun resetConversationState(closeHistory: Boolean) {
         conversationCollectJob?.cancel()
         messageCollectJob?.cancel()
+        contextUsageJob?.cancel()
+        manualCompactionJob?.cancel()
         conversationCollectJob = null
         messageCollectJob = null
+        contextUsageJob = null
+        manualCompactionJob = null
         messagesSnapshot = emptyList()
         currentConversationId = null
         handledConversationId = null
@@ -251,6 +267,11 @@ class ChatViewModel(
         streamingMessageId = null
         streamingContent.setLength(0)
         generating = false
+        compacting = false
+        contextUsage = ContextUsage(0, false, false)
+        inputError = null
+        contextNotice = null
+        contextTooLongMessageId = null
         loaded = false
         if (closeHistory) historyOpen = false
     }
@@ -272,6 +293,7 @@ class ChatViewModel(
     private fun startObserving(conversationId: Long) {
         conversationCollectJob?.cancel()
         messageCollectJob?.cancel()
+        contextUsageJob?.cancel()
         conversationCollectJob = viewModelScope.launch {
             repository.observeConversation(conversationId).collect { conversation ->
                 if (conversation != null && currentConversationId == conversationId) {
@@ -289,6 +311,23 @@ class ChatViewModel(
                     streamingContent.setLength(0)
                 }
                 sync()
+            }
+        }
+        contextUsageJob = viewModelScope.launch {
+            try {
+                repository.observeContextUsage(conversationId).collect { usage ->
+                    if (currentConversationId != conversationId) return@collect
+                    contextUsage = usage
+                    sync()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error(
+                    "context_usage_observe_failed",
+                    e,
+                    mapOf("conversationId" to conversationId, "errorType" to e::class.simpleName),
+                )
             }
         }
     }
@@ -310,31 +349,50 @@ class ChatViewModel(
                     message.status?.isRetryable == true &&
                     isLast &&
                     !generating,
+                errorMessage = if (message.id == contextTooLongMessageId) {
+                    INPUT_ERROR_MESSAGE_TOO_LONG
+                } else {
+                    null
+                },
             )
+        }
+        val contextStatus = when {
+            compacting -> ContextStatus.COMPACTING
+            contextUsage.isCompacted -> ContextStatus.COMPACTED
+            else -> ContextStatus.NORMAL
         }
         _uiState.value = _uiState.value.copy(
             conversationId = currentConversationId,
             title = currentTitle,
             messages = list,
             isGenerating = generating,
+            isCompacting = compacting,
             isLoaded = loaded,
             isHistoryOpen = historyOpen,
             historyConversations = historyList,
+            context = ContextUsageUi(
+                status = contextStatus,
+                usagePercent = contextUsage.usagePercent,
+                canCompact = contextUsage.canCompact,
+            ),
+            inputError = inputError,
+            contextNotice = contextNotice,
         )
     }
 
     private fun send() {
-        if (generating) return
+        if (generating || compacting) return
         val conversationId = currentConversationId ?: return
         val text = _uiState.value.inputText
         if (text.isBlank()) return
 
-        _uiState.value = _uiState.value.copy(inputText = "")
+        inputError = null
+        _uiState.value = _uiState.value.copy(inputText = "", inputError = null)
         generating = true
         sync()
 
         viewModelScope.launch {
-            val result = try {
+            val outcome = try {
                 repository.sendMessage(conversationId, text)
             } catch (e: CancellationException) {
                 throw e
@@ -346,20 +404,40 @@ class ChatViewModel(
                 )
                 null
             }
-            if (result == null) {
-                generating = false
-                sync()
-                return@launch
+            when (outcome) {
+                null -> {
+                    generating = false
+                    sync()
+                }
+
+                is SendMessageOutcome.Sent -> {
+                    val result = outcome.result
+                    messagesSnapshot = (messagesSnapshot + result.userMessage + result.assistantMessage)
+                        .distinctBy { it.id }
+                    beginStream(conversationId, result.assistantMessage.id)
+                }
+
+                SendMessageOutcome.TooLong -> {
+                    generating = false
+                    inputError = INPUT_ERROR_MESSAGE_TOO_LONG
+                    if (_uiState.value.inputText.isBlank()) {
+                        _uiState.value = _uiState.value.copy(inputText = text)
+                    }
+                    sync()
+                }
+
+                SendMessageOutcome.Ignored -> {
+                    generating = false
+                    sync()
+                }
             }
-            messagesSnapshot = (messagesSnapshot + result.userMessage + result.assistantMessage)
-                .distinctBy { it.id }
-            beginStream(conversationId, result.assistantMessage.id)
         }
     }
 
     private fun beginStream(conversationId: Long, assistantMessageId: Long) {
         streamingMessageId = assistantMessageId
         streamingContent.setLength(0)
+        contextTooLongMessageId = null
         sync()
 
         generationJob = viewModelScope.launch {
@@ -367,12 +445,19 @@ class ChatViewModel(
             try {
                 repository.streamAssistantReply(conversationId, assistantMessageId).collect { event ->
                     when (event) {
+                        StreamEvent.Compacting -> {
+                            compacting = true
+                            sync()
+                        }
+
                         is StreamEvent.Delta -> {
+                            compacting = false
                             streamingContent.append(event.text)
                             sync()
                         }
 
                         StreamEvent.Completed -> {
+                            compacting = false
                             applyTerminal(assistantMessageId, MessageStatus.COMPLETED)
                             gotTerminal = true
                             logger.event(
@@ -382,6 +467,10 @@ class ChatViewModel(
                         }
 
                         is StreamEvent.Failed -> {
+                            compacting = false
+                            if (event.error == StreamFailure.ContextTooLong) {
+                                contextTooLongMessageId = assistantMessageId
+                            }
                             applyTerminal(assistantMessageId, MessageStatus.FAILED)
                             gotTerminal = true
                             logger.error(
@@ -396,11 +485,13 @@ class ChatViewModel(
                     }
                 }
                 if (!gotTerminal) {
+                    compacting = false
                     applyTerminal(assistantMessageId, MessageStatus.FAILED)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                compacting = false
                 logger.error(
                     "stream_exception",
                     e,
@@ -416,6 +507,7 @@ class ChatViewModel(
                     streamingMessageId = null
                     streamingContent.setLength(0)
                     generating = false
+                    compacting = false
                     sync()
                 }
             }
@@ -435,6 +527,13 @@ class ChatViewModel(
     }
 
     private fun stopGeneration() {
+        if (compacting && !generating) {
+            manualCompactionJob?.cancel()
+            manualCompactionJob = null
+            compacting = false
+            sync()
+            return
+        }
         if (!generating) return
         val conversationId = currentConversationId
         val assistantMessageId = streamingMessageId
@@ -444,6 +543,9 @@ class ChatViewModel(
         generationJob = null
         job?.cancel()
 
+        if (assistantMessageId != null && contextTooLongMessageId == assistantMessageId) {
+            contextTooLongMessageId = null
+        }
         if (assistantMessageId != null) {
             messagesSnapshot = if (partialContent.isEmpty()) {
                 messagesSnapshot.filterNot { it.id == assistantMessageId }
@@ -460,6 +562,7 @@ class ChatViewModel(
         streamingMessageId = null
         streamingContent.setLength(0)
         generating = false
+        compacting = false
         sync()
 
         if (conversationId != null && assistantMessageId != null) {
@@ -480,7 +583,7 @@ class ChatViewModel(
     }
 
     private fun retry(messageId: Long) {
-        if (generating) return
+        if (generating || compacting) return
         val conversationId = currentConversationId ?: return
         val last = messagesSnapshot.lastOrNull() ?: return
         if (last.id != messageId) return
@@ -491,6 +594,7 @@ class ChatViewModel(
         generating = true
         streamingMessageId = messageId
         streamingContent.setLength(0)
+        contextTooLongMessageId = null
         messagesSnapshot = messagesSnapshot.map { message ->
             if (message.id == messageId) {
                 message.copy(content = "", status = MessageStatus.GENERATING)
@@ -527,15 +631,54 @@ class ChatViewModel(
         }
     }
 
+    private fun compactContext() {
+        if (generating || compacting) return
+        val conversationId = currentConversationId ?: return
+        if (!contextUsage.canCompact) return
+
+        compacting = true
+        contextNotice = null
+        sync()
+        manualCompactionJob = viewModelScope.launch {
+            val outcome = try {
+                repository.compactContext(conversationId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error(
+                    "context_compaction_failed",
+                    e,
+                    mapOf("conversationId" to conversationId, "errorType" to e::class.simpleName),
+                )
+                null
+            }
+            if (currentConversationId == conversationId) {
+                compacting = false
+                contextNotice = when (outcome) {
+                    ManualCompactionOutcome.Completed,
+                    ManualCompactionOutcome.NothingToCompact,
+                    -> null
+
+                    ManualCompactionOutcome.Failed, null -> CONTEXT_NOTICE_MANUAL_FAILED
+                }
+                sync()
+            }
+        }
+    }
+
     private fun StreamFailure.typeName(): String = when (this) {
         StreamFailure.MissingConfig -> "MissingConfig"
         StreamFailure.NetworkUnavailable -> "NetworkUnavailable"
         StreamFailure.Timeout -> "Timeout"
         StreamFailure.StreamError -> "StreamError"
+        StreamFailure.ContextTooLong -> "ContextTooLong"
         is StreamFailure.HttpError -> "HttpError"
     }
 
     companion object {
+        const val INPUT_ERROR_MESSAGE_TOO_LONG = "消息过长，超出模型上下文容量"
+        const val CONTEXT_NOTICE_MANUAL_FAILED = "上下文整理失败，请稍后重试"
+
         fun factory(repository: ChatRepository, logger: AppLogger): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer { ChatViewModel(repository, logger) }

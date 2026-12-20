@@ -1,6 +1,7 @@
 package com.specktest.chat.domain.repository
 
 import com.specktest.chat.domain.StreamEvent
+import com.specktest.chat.domain.models.ContextUsage
 import com.specktest.chat.domain.models.Conversation
 import com.specktest.chat.domain.models.Message
 import kotlinx.coroutines.flow.Flow
@@ -9,6 +10,18 @@ data class SendMessageResult(
     val userMessage: Message,
     val assistantMessage: Message,
 )
+
+sealed interface SendMessageOutcome {
+    data class Sent(val result: SendMessageResult) : SendMessageOutcome
+    data object TooLong : SendMessageOutcome
+    data object Ignored : SendMessageOutcome
+}
+
+sealed interface ManualCompactionOutcome {
+    data object Completed : ManualCompactionOutcome
+    data object NothingToCompact : ManualCompactionOutcome
+    data object Failed : ManualCompactionOutcome
+}
 
 interface ChatRepository {
     fun observeConversations(): Flow<List<Conversation>>
@@ -29,7 +42,7 @@ interface ChatRepository {
 
     suspend fun markGeneratingAsInterrupted(): Int
 
-    suspend fun sendMessage(conversationId: Long, text: String): SendMessageResult?
+    suspend fun sendMessage(conversationId: Long, text: String): SendMessageOutcome
 
     fun streamAssistantReply(conversationId: Long, assistantMessageId: Long): Flow<StreamEvent>
 
@@ -40,4 +53,8 @@ interface ChatRepository {
     )
 
     suspend fun retryMessage(conversationId: Long, assistantMessageId: Long): Boolean
+
+    fun observeContextUsage(conversationId: Long): Flow<ContextUsage>
+
+    suspend fun compactContext(conversationId: Long): ManualCompactionOutcome
 }

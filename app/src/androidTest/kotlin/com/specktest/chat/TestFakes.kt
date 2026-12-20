@@ -3,6 +3,8 @@ package com.specktest.chat
 import com.specktest.chat.config.ModelConfig
 import com.specktest.chat.data.prefs.AppPreferences
 import com.specktest.chat.data.remote.ChatMessageDto
+import com.specktest.chat.data.remote.CompletionResult
+import com.specktest.chat.data.remote.ModelCompletionClient
 import com.specktest.chat.data.remote.ModelStreamClient
 import com.specktest.chat.domain.StreamEvent
 import com.specktest.chat.logging.AppLogger
@@ -27,11 +29,34 @@ class InMemoryPreferences(initial: Long? = null) : AppPreferences {
 
 class ScriptedModelStreamClient : ModelStreamClient {
     private val queue = ArrayDeque<Flow<StreamEvent>>()
+    val calls = mutableListOf<List<ChatMessageDto>>()
 
     fun enqueue(flow: Flow<StreamEvent>) {
         queue.addLast(flow)
     }
 
-    override fun stream(config: ModelConfig, messages: List<ChatMessageDto>): Flow<StreamEvent> =
-        queue.removeFirstOrNull() ?: flowOf(StreamEvent.Completed)
+    override fun stream(config: ModelConfig, messages: List<ChatMessageDto>): Flow<StreamEvent> {
+        calls += messages
+        return queue.removeFirstOrNull() ?: flowOf(StreamEvent.Completed)
+    }
+}
+
+
+class ScriptedModelCompletionClient : ModelCompletionClient {
+    private val queue = ArrayDeque<CompletionResult>()
+    val calls = mutableListOf<List<ChatMessageDto>>()
+    var handler: (suspend (ModelConfig, List<ChatMessageDto>) -> CompletionResult)? = null
+
+    fun enqueue(result: CompletionResult) {
+        queue.addLast(result)
+    }
+
+    override suspend fun complete(
+        config: ModelConfig,
+        messages: List<ChatMessageDto>,
+    ): CompletionResult {
+        calls += messages
+        handler?.let { return it(config, messages) }
+        return queue.removeFirstOrNull() ?: CompletionResult.Success("较早对话摘要")
+    }
 }

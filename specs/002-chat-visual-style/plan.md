@@ -15,7 +15,7 @@ Jetpack Compose 对话页与会话列表页进行 Material 3 视觉升级：
 - 以现有 `ChatUiState` / `MessageUiModel` 为唯一数据来源派生视觉状态（发送中/流式中等），
   不修改 ViewModel、Repository、Room、DataStore、SSE 客户端或模型配置。
 - 保留现有界面文案、测试标签与行为，补充主题 token、对比度、全状态样式、TalkBack 语义与
-  动态字号自动化测试；通过模拟器浅色/深色截图对比完成视觉验收。
+  通过模拟器浅色/深色截图对比与动态字号人工验收完成视觉验收。
 
 ## Technical Context
 
@@ -28,10 +28,8 @@ Material3）、activity-compose 1.9.3、navigation-compose 2.8.5、lifecycle-vie
 **Storage**: 不涉及变更；沿用现有 Room（会话/消息）与 DataStore（上次活跃会话），
 本特性不新增、不修改数据表或持久化行为
 
-**Testing**: 现有 JUnit 4.13.2 + kotlinx-coroutines-test + MockWebServer + Compose UI Test
-（`compose-ui-test-junit4`、androidx.test.ext:junit、androidx.test:core-ktx）；
-新增 JVM token/对比度/视觉状态映射测试与仪器化 Compose 视觉/无障碍测试；现有 48 个单元
-测试与 10 个仪器化测试必须继续通过
+**Testing**: 现有 JUnit 4.13.2 + kotlinx-coroutines-test + MockWebServer；
+新增 JVM token/对比度/视觉状态映射测试；现有 JVM 单元测试必须继续通过
 
 **Target Platform**: Android 手机应用（沿用 `minSdk 26`、`targetSdk 35`、`compileSdk 35`）；
 支持系统浅色/深色模式与系统动态字体
@@ -68,7 +66,7 @@ Material3）、activity-compose 1.9.3、navigation-compose 2.8.5、lifecycle-vie
 | 原则/约束 | 结论 | 计划中的落实方式 |
 |---|---|---|
 | I. 规格驱动开发 | PASS | 计划仅覆盖 `spec.md` 的 FR-001~FR-020 与 SC-001~SC-010；不引入行为变更或范围外功能；规格、计划、任务与代码同变更同步。 |
-| II. 测试优先（不可协商） | PASS | 先写失败的 token/对比度/视觉状态映射测试与 Compose 视觉/无障碍测试，再改 UI；现有单元测试与仪器化测试作为回归门禁必须全部通过（FR-020）。 |
+| II. 测试优先（不可协商） | PASS | 先写失败的 token/对比度/视觉状态映射 JVM 测试，再改 UI；现有 JVM 单元测试作为回归门禁必须全部通过（FR-020）。 |
 | III. 简洁性 | PASS | 复用现有 Material 3 组件与基线 `lightColorScheme`/`darkColorScheme`；仅新增一个轻量 token 对象、一个纯视觉状态映射函数与共享空态组件；不新增依赖、不引入 Hilt/截图库/新架构。 |
 | IV. 可观测性 | PASS | 不改动现有日志与错误展示语义；失败/停止/中断状态继续在界面明确展示；日志与截图中不出现密钥或真实用户数据（验证使用合成测试文本）。 |
 | V. 版本与兼容性 | PASS | 不修改依赖版本（全部沿用 `gradle/libs.versions.toml` 锁定版本）；不改变对外接口/数据契约/数据库 schema；视觉改动不破坏现有测试标识与文案。 |
@@ -123,10 +121,6 @@ app/src/test/kotlin/com/specktest/chat/ui/
 ├── theme/ThemeTokensTest.kt          # 新增：token 映射 + WCAG 对比度计算
 └── chat/ChatVisualStateTest.kt       # 新增：视觉状态派生纯函数测试
 
-app/src/androidTest/kotlin/com/specktest/chat/ui/
-├── ChatVisualStyleTest.kt            # 新增：空/发送中/流式/失败/长消息/多轮样式与几何
-├── ChatAccessibilityTest.kt          # 新增：TalkBack 语义标签/角色/触控目标/动态字号布局
-└── ConversationListVisualTest.kt     # 新增：会话列表视觉一致性与无登录/语音/图片入口
 ```
 
 **Structure Decision**: 保持现有单 `app` 模块与 `ui/theme`、`ui/chat`、`ui/conversations`

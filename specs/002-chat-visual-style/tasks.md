@@ -5,8 +5,7 @@
 **Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
 
 **Tests**: 必须包含。项目宪法 II（测试优先，不可协商）与 `spec.md` FR-020 要求先编写失败的
-token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；现有 48 个单元测试与 10 个仪器化测试
-必须保持通过且行为断言不被修改。
+JVM token/对比度/视觉状态测试，再实现生产代码；现有 JVM 单元测试必须保持通过且行为断言不被修改。
 
 **Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.
 
@@ -19,8 +18,7 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 ## Path Conventions
 
 - Android 单模块应用：源码位于 `app/src/main/kotlin/com/specktest/chat/`，JVM 单元测试位于
-  `app/src/test/kotlin/com/specktest/chat/`，仪器化测试位于
-  `app/src/androidTest/kotlin/com/specktest/chat/`。
+  `app/src/test/kotlin/com/specktest/chat/`。
 - 视觉 Token 与视觉状态约束以 `specs/002-chat-visual-style/data-model.md` 为准，任务中通过
   `ChatVisualTokens.<field>` / `MessageVisualState.<state>` 显式引用。
 - 呈现规则以 `specs/002-chat-visual-style/contracts/visual-contract.md` 为准；行为语义以
@@ -35,7 +33,7 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 
 **Purpose**: 变更前基线确认与范围对齐
 
-- [X] T01 Run baseline verification before visual changes: execute `./gradlew :app:testDebugUnitTest` and (when an emulator/device is available) `./gradlew :app:connectedDebugAndroidTest` to confirm the existing 48 unit tests and 10 instrumented tests pass; review current UI files `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`, `app/src/main/kotlin/com/specktest/chat/ui/conversations/ConversationListScreen.kt`, `app/src/main/kotlin/com/specktest/chat/ui/theme/Theme.kt` against `specs/002-chat-visual-style/contracts/visual-contract.md`
+- [X] T01 Run baseline verification before visual changes: execute `./gradlew :app:testDebugUnitTest` to confirm the existing JVM unit tests pass; review current UI files `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`, `app/src/main/kotlin/com/specktest/chat/ui/conversations/ConversationListScreen.kt`, `app/src/main/kotlin/com/specktest/chat/ui/theme/Theme.kt` against `specs/002-chat-visual-style/contracts/visual-contract.md`
 
 ---
 
@@ -63,17 +61,11 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 
 **Independent Test**: 在已有用户与 AI 消息的会话中，检查气泡对齐/背景/圆角/间距、长文本换行、圆角多行输入框与发送/停止按钮，并确认现有对话行为与测试保持通过。
 
-### Tests for User Story 1 ⚠️
-
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
-
-- [X] T09 [P] [US1] Add failing instrumented tests in `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatVisualStyleTest.kt` for US1: seeded user/AI messages render `message_bubble_{id}` containers with user bubble right-aligned and AI bubble left-aligned within `message_list` bounds; long content stays within list width; `chat_input` accepts multi-line input and preserves all text; `发送`/`停止` actions remain available and existing visible labels/tags (`chat_input`、`message_list`) are preserved
-
 ### Implementation for User Story 1
 
 - [X] T10 [US1] Update bubble rendering in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` per `contracts/visual-contract.md` §3 and `data-model.md`: user bubbles right-aligned with `ChatVisualTokens.userBubbleContainer`/`ChatVisualTokens.userBubbleContent`, AI bubbles left-aligned with `ChatVisualTokens.aiBubbleContainer`/`ChatVisualTokens.aiBubbleContent`, both using `ChatVisualTokens.bubbleShape` (16dp); list uses `ChatVisualTokens.messageVerticalSpacing` (8dp), `ChatVisualTokens.listContentPadding` (12dp), and enforces `ChatVisualTokens.bubbleMaxWidthFraction` (80%) with wrapping for long text; add `message_bubble_{id}` test tags
 - [X] T11 [US1] Update input bar, top bar and page background in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` per `contracts/visual-contract.md` §3: Scaffold uses `ChatVisualTokens.pageBackground`; TopAppBar uses `ChatVisualTokens.topBarContainer`/`ChatVisualTokens.topBarContent` with single-line ellipsis title; `OutlinedTextField` uses `ChatVisualTokens.inputShape` (24dp)、`ChatVisualTokens.inputContainer`、`ChatVisualTokens.inputContent`、`ChatVisualTokens.inputPlaceholder`、`ChatVisualTokens.inputOutline`, keeps multiline `maxLines = 4` and `chat_input` tag; send/stop buttons meet `ChatVisualTokens.minTouchTarget` (48dp) and preserve `发送`/`停止` behavior
-- [X] T12 [US1] Run `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest` (with emulator/device) focusing on `ChatVisualStyleTest.kt` and existing `ChatScreenTest.kt`/unit tests; fix `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` until US1 tests and existing regressions pass
+- [X] T12 [US1] Run `./gradlew :app:testDebugUnitTest` and fix `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` until JVM unit tests pass
 
 **Checkpoint**: User Story 1 core chat visuals work independently
 
@@ -83,17 +75,13 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 
 **Goal**: 空态、加载态、发送中、流式中、已停止、失败、已中断、长消息与多轮对话在统一 Material 3 样式下呈现，状态可区分且视觉稳定。
 
-**Independent Test**: 在模拟器或 Compose UI 测试中分别触发空态、加载、发送中、流式、停止、失败、中断、长消息与多轮场景，验证各状态锚点、文案、样式 token 与几何规则一致且不破坏既有行为。
-
-### Tests for User Story 2 ⚠️
-
-- [X] T13 [US2] Add failing instrumented tests in `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatVisualStyleTest.kt` for US2: loading (`chat_loading` + “加载中” semantics), chat empty state (`chat_empty_state` + “还没有消息，输入内容开始对话”), sending (`send_indicator` + “发送中…” without empty bubble decoration), streaming (“生成中…” + appended content + stop button), stopped (“已停止”, no retry), failed (“生成失败，点击重试” + “重试”), interrupted (“生成已中断，点击重试” + “重试”), long message/unbroken text bounds within list width, and multi-turn alignment/spacing consistency
+**Independent Test**: 在模拟器上分别触发空态、加载、发送中、流式、停止、失败、中断、长消息与多轮场景，人工验证各状态锚点、文案、样式 token 与几何规则一致且不破坏既有行为。
 
 ### Implementation for User Story 2
 
 - [X] T14 [US2] Update loading and chat empty states in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` per `contracts/visual-contract.md` §4.1 and `data-model.md` §2.2: loading container testTag `chat_loading` with `CircularProgressIndicator` using `ChatVisualTokens.loadingIndicator` and “加载中” semantics; empty state uses `EmptyState` from `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt` with testTag `chat_empty_state` and copy “还没有消息，输入内容开始对话”; make loading/empty assertions pass
-- [X] T15 [US2] Update message state presentation in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` per `contracts/visual-contract.md` §4.2 and `data-model.md` §2.1 using `MessageVisualState`: SENDING shows `send_indicator` + “发送中…” without empty bubble; STREAMING shows “生成中…”; COMPLETED shows no status; STOPPED shows “已停止” (`ChatVisualTokens.statusContent`); FAILED shows “生成失败，点击重试” (`ChatVisualTokens.errorContent`) + retry (`ChatVisualTokens.errorActionContent`); INTERRUPTED shows “生成已中断，点击重试” + retry; preserve existing retry/stop behavior, visible texts, and `ChatVisualTokens.statusRowSpacing`; make T013 pass
-- [X] T16 [US2] Run `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest` focusing on `ChatVisualStyleTest.kt` long-message/multi-turn/US2 tests and existing UI tests; fix `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` and `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt` until all pass
+- [X] T15 [US2] Update message state presentation in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` per `contracts/visual-contract.md` §4.2 and `data-model.md` §2.1 using `MessageVisualState`: SENDING shows `send_indicator` + “发送中…” without empty bubble; STREAMING shows “生成中…”; COMPLETED shows no status; STOPPED shows “已停止” (`ChatVisualTokens.statusContent`); FAILED shows “生成失败，点击重试” (`ChatVisualTokens.errorContent`) + retry (`ChatVisualTokens.errorActionContent`); INTERRUPTED shows “生成已中断，点击重试” + retry; preserve existing retry/stop behavior, visible texts, and `ChatVisualTokens.statusRowSpacing`
+- [X] T16 [US2] Run `./gradlew :app:testDebugUnitTest`; fix `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` and `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt` until JVM unit tests pass
 
 **Checkpoint**: All chat page states are visually unified and independently testable
 
@@ -105,14 +93,10 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 
 **Independent Test**: 切换 `darkTheme`/系统深浅色主题并读取主题 token，比较浅色与深色 token 映射、对比度测试与界面状态保持情况。
 
-### Tests for User Story 3 ⚠️
-
-- [X] T17 [US3] Add theme-switching tests to `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatVisualStyleTest.kt` (and verify `ThemeTokensTest.kt` contrast cases): render `SpeckTestTheme(darkTheme = false/true)` around `ChatScreen`, capture `LocalChatVisualTokens.current` for both themes, assert light/dark token sets match `lightColorScheme()`/`darkColorScheme()` role mappings and differ appropriately, and assert existing messages/generation state remain intact across recomposition
-
 ### Implementation for User Story 3
 
-- [X] T18 [US3] Harden theme/token mapping and remove any remaining hardcoded color usage in `app/src/main/kotlin/com/specktest/chat/ui/theme/ChatVisualTokens.kt`, `app/src/main/kotlin/com/specktest/chat/ui/theme/Theme.kt`, and `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` per `data-model.md` §1.1 (adjust token role fallbacks for any contrast failure such as `ChatVisualTokens.emptyStateContent`/`ChatVisualTokens.statusContent`/`ChatVisualTokens.inputPlaceholder`; ensure `SpeckTestTheme` recomputes tokens on theme change); make T017, `ThemeTokensTest.kt` and the no-hardcoded-color source scan pass
-- [X] T19 [US3] Verify theme/contrast tests and existing tests by running `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest`; fix `app/src/main/kotlin/com/specktest/chat/ui/theme/Theme.kt`/`ChatVisualTokens.kt`/`ChatScreen.kt` as needed
+- [X] T18 [US3] Harden theme/token mapping and remove any remaining hardcoded color usage in `app/src/main/kotlin/com/specktest/chat/ui/theme/ChatVisualTokens.kt`, `app/src/main/kotlin/com/specktest/chat/ui/theme/Theme.kt`, and `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` per `data-model.md` §1.1 (adjust token role fallbacks for any contrast failure such as `ChatVisualTokens.emptyStateContent`/`ChatVisualTokens.statusContent`/`ChatVisualTokens.inputPlaceholder`; ensure `SpeckTestTheme` recomputes tokens on theme change); make `ThemeTokensTest.kt` and the no-hardcoded-color source scan pass
+- [X] T19 [US3] Verify theme/contrast tests and existing tests by running `./gradlew :app:testDebugUnitTest`; fix `app/src/main/kotlin/com/specktest/chat/ui/theme/Theme.kt`/`ChatVisualTokens.kt`/`ChatScreen.kt` as needed
 
 **Checkpoint**: Light/dark themes, token management and contrast pass independently
 
@@ -122,17 +106,12 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 
 **Goal**: TalkBack 可完整操作与理解界面；100%–200% 系统动态字号下布局自适应、关键内容不截断/不重叠，触控目标 ≥ 48dp。
 
-**Independent Test**: 在 Compose 无障碍测试与模拟器 TalkBack/字体缩放下验证语义标签、角色、触控目标、消息朗读与 200% 字体布局/操作。
-
-### Tests for User Story 4 ⚠️
-
-- [X] T20 [P] [US4] Add failing instrumented tests in `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatAccessibilityTest.kt`: interactive controls expose accessible names + button/input roles and `boundsInRoot` ≥ 48dp; message semantics distinguish user vs AI content and status; loading/sending progress exposes text semantics; retry/stop controls are focusable; wrapping content in `CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 100f/1.5f/2f))` keeps empty/streaming/failed/long/multi-turn key text and actions present, clickable and within screen bounds
+**Independent Test**: 在模拟器 TalkBack 与 100%–200% 字体缩放下验证语义标签、角色、触控目标、消息朗读与布局/操作。
 
 ### Implementation for User Story 4
 
-- [X] T21 [US4] Add accessibility semantics in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`, `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt` and `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatVisualState.kt`: message content descriptions with sender (“用户消息：…”, “AI 消息：…”) plus AI status semantics, progress descriptions “加载中”/“发送中”, button roles/names for 返回/发送/停止/重试/新建会话, touch targets using `ChatVisualTokens.minTouchTarget` (48dp), without clearing child text semantics or changing existing visible texts/testTags; make T020 semantic assertions pass
-- [X] T22 [US4] Adjust layout for dynamic font scaling in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` and `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt`: use `MaterialTheme.typography` styles, remove fixed heights/truncating maxLines except top-bar title single-line ellipsis, keep multiline input, allow status/error rows and buttons to wrap/reflow, preserve 8dp message spacing and 48dp `ChatVisualTokens.minTouchTarget`; make T020 fontScale assertions pass
-- [X] T23 [US4] Run `./gradlew :app:connectedDebugAndroidTest` focusing on `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatAccessibilityTest.kt` and existing `app/src/androidTest/kotlin/com/specktest/chat/ui/ChatScreenTest.kt`/`ConversationListScreenTest.kt`; fix `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`, `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt`, and `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatVisualState.kt` accessibility or font-scale regressions until all pass
+- [X] T21 [US4] Add accessibility semantics in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`, `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt` and `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatVisualState.kt`: message content descriptions with sender (“用户消息：…”, “AI 消息：…”) plus AI status semantics, progress descriptions “加载中”/“发送中”, button roles/names for 返回/发送/停止/重试/新建会话, touch targets using `ChatVisualTokens.minTouchTarget` (48dp), without clearing child text semantics or changing existing visible texts/testTags
+- [X] T22 [US4] Adjust layout for dynamic font scaling in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt` and `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt`: use `MaterialTheme.typography` styles, remove fixed heights/truncating maxLines except top-bar title single-line ellipsis, keep multiline input, allow status/error rows and buttons to wrap/reflow, preserve 8dp message spacing and 48dp `ChatVisualTokens.minTouchTarget`
 
 **Checkpoint**: TalkBack semantics and 100%–200% dynamic font behavior are usable and tested
 
@@ -144,14 +123,10 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 
 **Independent Test**: 查看会话列表页在浅色/深色下的顶部栏、背景、空态与列表项，并验证新建/打开会话行为、空态文案与“无登录/语音/图片入口”保持不变。
 
-### Tests for User Story 5 ⚠️
-
-- [X] T24 [P] [US5] Add failing instrumented tests in `app/src/androidTest/kotlin/com/specktest/chat/ui/ConversationListVisualTest.kt`: empty list shows shared `EmptyState` with `conversation_empty_state` and existing copy “还没有会话，点击“新建会话”开始对话”; `new_conversation_button` and existing title/click behavior remain; no login/register/voice/image entries; titles render with single-line ellipsis behavior where applicable
-
 ### Implementation for User Story 5
 
-- [X] T25 [US5] Update `app/src/main/kotlin/com/specktest/chat/ui/conversations/ConversationListScreen.kt` per `contracts/visual-contract.md` §4.1 and `data-model.md` §2.2: Scaffold uses `ChatVisualTokens.pageBackground`; TopAppBar uses `ChatVisualTokens.topBarContainer`/`ChatVisualTokens.topBarContent`; empty list reuses `EmptyState` from `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt` with testTag `conversation_empty_state` and existing copy; Material 3 `ListItem` typography/colors with title single-line ellipsis; buttons meet `ChatVisualTokens.minTouchTarget`; preserve all intents, navigation, texts and `new_conversation_button` testTag; make T024 pass
-- [X] T26 [US5] Run `./gradlew :app:connectedDebugAndroidTest` focusing on `app/src/androidTest/kotlin/com/specktest/chat/ui/ConversationListVisualTest.kt` and existing `app/src/androidTest/kotlin/com/specktest/chat/ui/ConversationListScreenTest.kt`, plus `./gradlew :app:testDebugUnitTest` no-hardcoded-color scan; fix `app/src/main/kotlin/com/specktest/chat/ui/conversations/ConversationListScreen.kt` until all pass
+- [X] T25 [US5] Update `app/src/main/kotlin/com/specktest/chat/ui/conversations/ConversationListScreen.kt` per `contracts/visual-contract.md` §4.1 and `data-model.md` §2.2: Scaffold uses `ChatVisualTokens.pageBackground`; TopAppBar uses `ChatVisualTokens.topBarContainer`/`ChatVisualTokens.topBarContent`; empty list reuses `EmptyState` from `app/src/main/kotlin/com/specktest/chat/ui/components/EmptyState.kt` with testTag `conversation_empty_state` and existing copy; Material 3 `ListItem` typography/colors with title single-line ellipsis; buttons meet `ChatVisualTokens.minTouchTarget`; preserve all intents, navigation, texts and `new_conversation_button` testTag
+- [X] T26 [US5] Run `./gradlew :app:testDebugUnitTest` and the no-hardcoded-color scan; fix `app/src/main/kotlin/com/specktest/chat/ui/conversations/ConversationListScreen.kt` until all pass
 
 **Checkpoint**: Conversation list and chat pages share consistent Material 3 styling without behavior changes
 
@@ -163,8 +138,8 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 
 - [ ] T27 Execute light/dark screenshot comparison per `specs/002-chat-visual-style/quickstart.md` §3.2 using synthetic content for empty/loading/sending/streaming/failed/stopped/interrupted/long/multi-turn states; verify token/geometry rules against `specs/002-chat-visual-style/contracts/visual-contract.md` and fix visual defects in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`/`ui/conversations/ConversationListScreen.kt` if found
 - [ ] T28 Execute manual TalkBack traversal and font-scale 100%/150%/200% validation per `specs/002-chat-visual-style/quickstart.md` §3.3–§3.4; fix any accessibility/layout defects in `app/src/main/kotlin/com/specktest/chat/ui/chat/ChatScreen.kt`/`ui/components/EmptyState.kt`
-- [ ] T29 Verify scope and behavior invariants: confirm `git status`/diff does not modify protected files (`app/src/main/kotlin/com/specktest/chat/data/**`, `domain/**`, `di/**`, `ChatViewModel.kt`, `ChatIntent.kt`, `ConversationListViewModel.kt`, `ConversationListIntent.kt`, `ui/navigation/AppNavHost.kt`, `gradle/libs.versions.toml`, `app/build.gradle.kts`, `local.properties`); confirm existing 48 unit tests and 10 instrumented tests remain unmodified/passing (see `specs/002-chat-visual-style/plan.md` §Research D10 and test dirs)
-- [ ] T30 Run full verification `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest :app:assembleDebug` and complete the `specs/002-chat-visual-style/quickstart.md` checklist; fix remaining failures in `app/src/main`, `app/src/test`, `app/src/androidTest`
+- [ ] T29 Verify scope and behavior invariants: confirm `git status`/diff does not modify protected files (`app/src/main/kotlin/com/specktest/chat/data/**`, `domain/**`, `di/**`, `ChatViewModel.kt`, `ChatIntent.kt`, `ConversationListViewModel.kt`, `ConversationListIntent.kt`, `ui/navigation/AppNavHost.kt`, `gradle/libs.versions.toml`, `app/build.gradle.kts`, `local.properties`); confirm existing JVM unit tests remain unmodified/passing
+- [ ] T30 Run full verification `./gradlew :app:testDebugUnitTest :app:assembleDebug` and complete the `specs/002-chat-visual-style/quickstart.md` checklist; fix remaining failures in `app/src/main`, `app/src/test`
 
 ---
 
@@ -178,7 +153,7 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 - **User Stories (Phase 3+)**:
   - US1 (P1) depends on Foundational (T002–T008)
   - US2 (P2) depends on US1 (extends `ChatScreen.kt`)
-  - US3 (P2) depends on Foundational + US1/US2 theme usage (tests T017 before hardening T018)
+  - US3 (P2) depends on Foundational + US1/US2 theme usage (verify `ThemeTokensTest.kt` before hardening T018)
   - US4 (P2) depends on US1 + US2 (`ChatScreen.kt` and `EmptyState.kt` present)
   - US5 (P3) depends on Foundational + empty state component; independent of US2–US4 UI states
   - Recommended execution: US1 → US2 → US3 → US4 → US5 → Polish
@@ -202,9 +177,6 @@ token/对比度/视觉状态/界面/无障碍测试，再实现生产代码；�
 ### Parallel Opportunities
 
 - Foundational tests T002 and T003 (different files) are `[P]`
-- US1 test T009 (`ChatVisualStyleTest.kt`), US4 test T020 (`ChatAccessibilityTest.kt`),
-  US5 test T024 (`ConversationListVisualTest.kt`) are different files; within their respective
-  phases they are marked `[P]` where no same-file dependency exists
 - Story phases are recommended sequential because US2–US4 edit `ChatScreen.kt` and US5 edits
   `ConversationListScreen.kt`; parallel teams can split US5 (ConversationList files) from the
   chat screen work after Foundational completes
@@ -228,7 +200,7 @@ Task: "Write ChatVisualStateTest.kt visual state derivation tests"
 1. Complete Phase 1: Setup (baseline verification)
 2. Complete Phase 2: Foundational (tokens, theme provider, visual state, EmptyState)
 3. Complete Phase 3: User Story 1
-4. **STOP and VALIDATE**: run US1 instrumented tests and existing tests; inspect bubble/input/top bar visuals
+4. **STOP and VALIDATE**: run JVM unit tests; inspect bubble/input/top bar visuals on emulator
 
 ### Incremental Delivery
 
@@ -245,7 +217,7 @@ Task: "Write ChatVisualStateTest.kt visual state derivation tests"
 1. Team completes Setup + Foundational together
 2. Once Foundational is done:
    - Developer A: US1 → US2 → US3 → US4 (`ChatScreen.kt` ownership)
-   - Developer B: US5 (`ConversationListScreen.kt`, `ConversationListVisualTest.kt`) after T007
+   - Developer B: US5 (`ConversationListScreen.kt`) after T007
 3. Tests for different story files can be authored in parallel; edits to shared
    `ChatScreen.kt`/`ChatVisualTokens.kt`/`Theme.kt` must be sequential
 

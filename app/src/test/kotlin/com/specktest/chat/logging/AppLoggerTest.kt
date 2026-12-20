@@ -37,4 +37,35 @@ class AppLoggerTest {
         assertFalse(formatted.contains("sensitive"))
         assertTrue(formatted.contains("anythingElse").not())
     }
+
+    @Test
+    fun `context metadata keys are allowed but content-like keys are still dropped`() {
+        val formatted = RedactingLogger.format(
+            name = "compaction_completed",
+            fields = mapOf(
+                "conversationId" to 7L,
+                "messageCount" to 12,
+                "coveredCount" to 3,
+                "chunkCount" to 2,
+                "usagePercent" to 42,
+                "fallback" to true,
+                "phase" to "auto",
+                "content" to "用户原文",
+                "summary" to "摘要正文",
+                "prompt" to "提示词",
+                "apiKey" to "sk-secret",
+            ),
+        )
+        assertTrue(formatted.contains("event=compaction_completed"))
+        assertTrue(formatted.contains("messageCount=12"))
+        assertTrue(formatted.contains("coveredCount=3"))
+        assertTrue(formatted.contains("chunkCount=2"))
+        assertTrue(formatted.contains("usagePercent=42"))
+        assertTrue(formatted.contains("fallback=true"))
+        assertTrue(formatted.contains("phase=auto"))
+        assertFalse(formatted.contains("用户原文"))
+        assertFalse(formatted.contains("摘要正文"))
+        assertFalse(formatted.contains("提示词"))
+        assertFalse(formatted.contains("sk-secret"))
+    }
 }

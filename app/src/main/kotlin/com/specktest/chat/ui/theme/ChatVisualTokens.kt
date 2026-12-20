@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -28,6 +29,13 @@ data class ChatVisualTokens(
     val inputPlaceholder: Color,
     val inputOutline: Color,
     val loadingIndicator: Color,
+    val markdownHeadingColor: Color,
+    val markdownLinkColor: Color,
+    val markdownInlineCodeBackground: Color,
+    val markdownCodeBlockBackground: Color,
+    val markdownQuoteBarColor: Color,
+    val markdownDividerColor: Color,
+    val markdownListMarkerColor: Color,
     val bubbleShape: Shape = RoundedCornerShape(16.dp),
     val inputShape: Shape = RoundedCornerShape(24.dp),
     val messageVerticalSpacing: Dp = 8.dp,
@@ -37,7 +45,10 @@ data class ChatVisualTokens(
     val minTouchTarget: Dp = 48.dp,
 )
 
-fun buildChatVisualTokens(colorScheme: ColorScheme): ChatVisualTokens = ChatVisualTokens(
+fun buildChatVisualTokens(
+    colorScheme: ColorScheme,
+    isDark: Boolean = colorScheme.background.luminance() < 0.5f,
+): ChatVisualTokens = ChatVisualTokens(
     pageBackground = colorScheme.background,
     topBarContainer = colorScheme.surface,
     topBarContent = colorScheme.onSurface,
@@ -54,6 +65,13 @@ fun buildChatVisualTokens(colorScheme: ColorScheme): ChatVisualTokens = ChatVisu
     inputPlaceholder = colorScheme.onSurfaceVariant,
     inputOutline = colorScheme.outline,
     loadingIndicator = colorScheme.primary,
+    markdownHeadingColor = MarkdownPalette.headingBlue(isDark),
+    markdownLinkColor = MarkdownPalette.linkBlue(isDark),
+    markdownInlineCodeBackground = colorScheme.surfaceContainerHighest,
+    markdownCodeBlockBackground = colorScheme.surfaceContainerHighest,
+    markdownQuoteBarColor = colorScheme.outlineVariant,
+    markdownDividerColor = colorScheme.outlineVariant,
+    markdownListMarkerColor = colorScheme.onSurfaceVariant,
 )
 
 val LocalChatVisualTokens = staticCompositionLocalOf { buildChatVisualTokens(lightColorScheme()) }

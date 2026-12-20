@@ -17,4 +17,11 @@ interface ModelApiService {
         @Header("Authorization") authorization: String,
         @Body body: RequestBody,
     ): Call<ResponseBody>
+
+    @POST("chat/completions")
+    @Headers("Accept: application/json")
+    fun completeChat(
+        @Header("Authorization") authorization: String,
+        @Body body: RequestBody,
+    ): Call<ResponseBody>
 }

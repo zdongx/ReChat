@@ -109,9 +109,8 @@
   - `history_panel`、`history_scrim`、`history_panel_close`、`history_empty_state`；
   - `history_item_{conversationId}`、`history_current_badge`。
 - 移除：旧 `ui/conversations` 独立列表页面、`conversation_list` 路由、顶部“返回”按钮与
-  依赖它的测试/断言；删除 `ChatAccessibilityTest.kt` 及 TalkBack 专用语义断言。
-- 行为回归：既有 `ChatScreenTest`/`ChatVisualStyleTest` 中发送、流式、停止、重试、状态文案
-  断言保持语义不变（仅适配 `ChatScreen` 调用签名与移除的返回/TalkBack 断言）。
+  依赖它的测试/断言，以及 TalkBack 专用语义断言。
+- 行为回归：既有 JVM 单元测试中发送、流式、停止、重试、状态文案断言保持语义不变。
 
 ## 7. 验收映射
 

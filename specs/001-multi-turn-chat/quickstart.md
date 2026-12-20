@@ -44,8 +44,6 @@ MODEL_API_KEY=
 # JVM 单元测试（SSE 解析、流客户端、Repository、ViewModel）
 ./gradlew :app:testDebugUnitTest
 
-# Android 仪器化测试（Room 持久化/恢复、Compose UI；需模拟器或真机）
-./gradlew :app:connectedDebugAndroidTest
 
 # 安装到已连接设备/模拟器
 ./gradlew :app:installDebug

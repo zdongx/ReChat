@@ -13,7 +13,7 @@ fun SpeckTestTheme(
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()
-    val visualTokens = buildChatVisualTokens(colorScheme)
+    val visualTokens = buildChatVisualTokens(colorScheme, darkTheme)
     MaterialTheme(
         colorScheme = colorScheme,
     ) {
