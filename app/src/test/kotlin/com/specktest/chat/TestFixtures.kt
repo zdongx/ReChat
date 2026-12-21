@@ -46,9 +46,30 @@ object NoopLogger : AppLogger {
     override fun error(name: String, throwable: Throwable?, fields: Map<String, Any?>) = Unit
 }
 
+class RecordingLogger : AppLogger {
+    data class Event(val name: String, val fields: Map<String, Any?>)
+
+    data class ErrorEvent(
+        val name: String,
+        val throwable: Throwable?,
+        val fields: Map<String, Any?>,
+    )
+
+    val events = mutableListOf<Event>()
+    val errors = mutableListOf<ErrorEvent>()
+
+    override fun event(name: String, fields: Map<String, Any?>) {
+        events += Event(name, fields)
+    }
+
+    override fun error(name: String, throwable: Throwable?, fields: Map<String, Any?>) {
+        errors += ErrorEvent(name, throwable, fields)
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainDispatcherRule(
-    private val dispatcher: TestDispatcher = UnconfinedTestDispatcher(),
+    val dispatcher: TestDispatcher = UnconfinedTestDispatcher(),
 ) : TestWatcher() {
     override fun starting(description: Description) {
         Dispatchers.setMain(dispatcher)

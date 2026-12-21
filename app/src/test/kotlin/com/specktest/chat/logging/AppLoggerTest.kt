@@ -39,6 +39,28 @@ class AppLoggerTest {
     }
 
     @Test
+    fun `stream render summary metadata is allowed without leaking content`() {
+        val formatted = RedactingLogger.format(
+            name = "stream_render_summary",
+            fields = mapOf(
+                "chunkCount" to 12,
+                "updateCount" to 4,
+                "durationMs" to 1500,
+                "phase" to "completed",
+                "errorType" to "Timeout",
+                "content" to "用户原文",
+            ),
+        )
+        assertTrue(formatted.contains("event=stream_render_summary"))
+        assertTrue(formatted.contains("chunkCount=12"))
+        assertTrue(formatted.contains("updateCount=4"))
+        assertTrue(formatted.contains("durationMs=1500"))
+        assertTrue(formatted.contains("phase=completed"))
+        assertTrue(formatted.contains("errorType=Timeout"))
+        assertFalse(formatted.contains("用户原文"))
+    }
+
+    @Test
     fun `context metadata keys are allowed but content-like keys are still dropped`() {
         val formatted = RedactingLogger.format(
             name = "compaction_completed",

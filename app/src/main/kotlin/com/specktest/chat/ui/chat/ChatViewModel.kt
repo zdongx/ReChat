@@ -20,6 +20,7 @@ import com.specktest.chat.logging.AppLogger
 import com.specktest.chat.ui.chat.history.HistoryFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.sync.withLock
 class ChatViewModel(
     private val repository: ChatRepository,
     private val logger: AppLogger,
+    private val streamFlushIntervalMs: Long = StreamingPublishWindow.DEFAULT_INTERVAL_MS,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -41,6 +43,12 @@ class ChatViewModel(
     private var contextUsageJob: Job? = null
     private var generationJob: Job? = null
     private var manualCompactionJob: Job? = null
+    private var flushJob: Job? = null
+    private val publishWindow = StreamingPublishWindow(streamFlushIntervalMs)
+    private var streamStartedAtNanos: Long = 0L
+    private var streamChunkCount: Int = 0
+    private var streamUpdateCount: Int = 0
+    private var streamSummaryLogged: Boolean = false
 
     private var currentConversationId: Long? = null
     private var handledConversationId: Long? = null
@@ -94,6 +102,7 @@ class ChatViewModel(
     private fun inputChanged(text: String) {
         inputError = null
         _uiState.value = _uiState.value.copy(inputText = text, inputError = null)
+        if (streamingMessageId != null) sync()
     }
 
     private fun toggleHistory() {
@@ -274,6 +283,11 @@ class ChatViewModel(
         inputError = null
         contextNotice = null
         contextTooLongMessageId = null
+        cancelFlushWindow()
+        streamStartedAtNanos = 0L
+        streamChunkCount = 0
+        streamUpdateCount = 0
+        streamSummaryLogged = false
         loaded = false
         if (closeHistory) historyOpen = false
     }
@@ -335,6 +349,7 @@ class ChatViewModel(
     }
 
     private fun sync() {
+        val previousById = _uiState.value.messages.associateBy { it.id }
         val list = messagesSnapshot.map { message ->
             val content = if (message.id == streamingMessageId && message.status == MessageStatus.GENERATING) {
                 streamingContent.toString()
@@ -342,21 +357,34 @@ class ChatViewModel(
                 message.content
             }
             val isLast = messagesSnapshot.lastOrNull()?.id == message.id
-            MessageUiModel(
-                id = message.id,
-                role = message.role,
-                content = content,
-                status = message.status,
-                canRetry = message.role == MessageRole.ASSISTANT &&
-                    message.status?.isRetryable == true &&
-                    isLast &&
-                    !generating,
-                errorMessage = if (message.id == contextTooLongMessageId) {
-                    INPUT_ERROR_MESSAGE_TOO_LONG
-                } else {
-                    null
-                },
-            )
+            val canRetry = message.role == MessageRole.ASSISTANT &&
+                message.status?.isRetryable == true &&
+                isLast &&
+                !generating
+            val errorMessage = if (message.id == contextTooLongMessageId) {
+                INPUT_ERROR_MESSAGE_TOO_LONG
+            } else {
+                null
+            }
+            val previous = previousById[message.id]
+            if (previous != null &&
+                previous.role == message.role &&
+                previous.content == content &&
+                previous.status == message.status &&
+                previous.canRetry == canRetry &&
+                previous.errorMessage == errorMessage
+            ) {
+                previous
+            } else {
+                MessageUiModel(
+                    id = message.id,
+                    role = message.role,
+                    content = content,
+                    status = message.status,
+                    canRetry = canRetry,
+                    errorMessage = errorMessage,
+                )
+            }
         }
         val contextStatus = when {
             compacting -> ContextStatus.COMPACTING
@@ -437,9 +465,14 @@ class ChatViewModel(
     }
 
     private fun beginStream(conversationId: Long, assistantMessageId: Long) {
+        cancelFlushWindow()
         streamingMessageId = assistantMessageId
         streamingContent.setLength(0)
         contextTooLongMessageId = null
+        streamStartedAtNanos = System.nanoTime()
+        streamChunkCount = 0
+        streamUpdateCount = 0
+        streamSummaryLogged = false
         sync()
 
         generationJob = viewModelScope.launch {
@@ -455,12 +488,18 @@ class ChatViewModel(
                         is StreamEvent.Delta -> {
                             compacting = false
                             streamingContent.append(event.text)
-                            sync()
+                            streamChunkCount++
+                            if (publishWindow.onChunk()) {
+                                streamUpdateCount++
+                                sync()
+                            }
+                            scheduleFlushDeadline()
                         }
 
                         StreamEvent.Completed -> {
                             compacting = false
                             applyTerminal(assistantMessageId, MessageStatus.COMPLETED)
+                            logStreamSummary("completed")
                             gotTerminal = true
                             logger.event(
                                 "stream_completed",
@@ -474,6 +513,7 @@ class ChatViewModel(
                                 contextTooLongMessageId = assistantMessageId
                             }
                             applyTerminal(assistantMessageId, MessageStatus.FAILED)
+                            logStreamSummary("failed", event.error.typeName())
                             gotTerminal = true
                             logger.error(
                                 "stream_failed",
@@ -489,11 +529,14 @@ class ChatViewModel(
                 if (!gotTerminal) {
                     compacting = false
                     applyTerminal(assistantMessageId, MessageStatus.FAILED)
+                    logStreamSummary("failed", StreamFailure.StreamError.typeName())
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 compacting = false
+                applyTerminal(assistantMessageId, MessageStatus.FAILED)
+                logStreamSummary("failed", e::class.simpleName)
                 logger.error(
                     "stream_exception",
                     e,
@@ -503,7 +546,6 @@ class ChatViewModel(
                         "errorType" to e::class.simpleName,
                     ),
                 )
-                applyTerminal(assistantMessageId, MessageStatus.FAILED)
             } finally {
                 if (streamingMessageId == assistantMessageId) {
                     streamingMessageId = null
@@ -517,6 +559,7 @@ class ChatViewModel(
     }
 
     private fun applyTerminal(assistantMessageId: Long, status: MessageStatus) {
+        cancelFlushWindow()
         val content = streamingContent.toString()
         messagesSnapshot = messagesSnapshot.map { message ->
             if (message.id == assistantMessageId) {
@@ -525,7 +568,47 @@ class ChatViewModel(
                 message
             }
         }
+        streamUpdateCount++
         sync()
+    }
+
+    private fun scheduleFlushDeadline() {
+        if (flushJob != null) return
+        flushJob = viewModelScope.launch {
+            while (true) {
+                delay(streamFlushIntervalMs)
+                when (publishWindow.onWindowDeadline()) {
+                    StreamingDeadlineDecision.PUBLISH_TRAILING -> {
+                        streamUpdateCount++
+                        sync()
+                    }
+
+                    StreamingDeadlineDecision.CLOSE_WINDOW -> {
+                        flushJob = null
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private fun cancelFlushWindow() {
+        flushJob?.cancel()
+        flushJob = null
+        publishWindow.reset()
+    }
+
+    private fun logStreamSummary(phase: String, errorType: String? = null) {
+        if (streamSummaryLogged || streamStartedAtNanos == 0L) return
+        streamSummaryLogged = true
+        val fields = mutableMapOf<String, Any?>(
+            "chunkCount" to streamChunkCount,
+            "updateCount" to streamUpdateCount,
+            "durationMs" to ((System.nanoTime() - streamStartedAtNanos) / 1_000_000L),
+            "phase" to phase,
+        )
+        if (errorType != null) fields["errorType"] = errorType
+        logger.event("stream_render_summary", fields)
     }
 
     private fun stopGeneration() {
@@ -544,6 +627,7 @@ class ChatViewModel(
         val job = generationJob
         generationJob = null
         job?.cancel()
+        cancelFlushWindow()
 
         if (assistantMessageId != null && contextTooLongMessageId == assistantMessageId) {
             contextTooLongMessageId = null
@@ -565,7 +649,9 @@ class ChatViewModel(
         streamingContent.setLength(0)
         generating = false
         compacting = false
+        streamUpdateCount++
         sync()
+        logStreamSummary("stopped")
 
         if (conversationId != null && assistantMessageId != null) {
             viewModelScope.launch {
@@ -678,6 +764,7 @@ class ChatViewModel(
     }
 
     companion object {
+        const val DEFAULT_STREAM_FLUSH_INTERVAL_MS: Long = StreamingPublishWindow.DEFAULT_INTERVAL_MS
         const val INPUT_ERROR_MESSAGE_TOO_LONG = "消息过长，超出模型上下文容量"
         const val CONTEXT_NOTICE_MANUAL_FAILED = "上下文整理失败，请稍后重试"
 

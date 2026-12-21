@@ -157,6 +157,44 @@ private data class ListItemStart(
     val contentText: String,
 )
 
+/**
+ * Returns the cut index of the last top-level block boundary that is guaranteed stable when more
+ * text is appended: the start of the line after a blank line outside an unclosed code fence.
+ * Returns 0 when no such boundary exists (including when the source ends inside an open fence).
+ */
+internal fun findStableBlockBoundary(source: String): Int {
+    if (source.isEmpty()) return 0
+    var openFence: Fence? = null
+    var boundary = 0
+    var lineStart = 0
+    while (lineStart < source.length) {
+        var lineEnd = lineStart
+        while (lineEnd < source.length && source[lineEnd] != '\n' && source[lineEnd] != '\r') {
+            lineEnd++
+        }
+        val line = source.substring(lineStart, lineEnd)
+        val breakLength = when {
+            lineEnd >= source.length -> 0
+            source[lineEnd] == '\r' && lineEnd + 1 < source.length && source[lineEnd + 1] == '\n' -> 2
+            else -> 1
+        }
+        val nextLineStart = lineEnd + breakLength
+        if (openFence != null) {
+            if (isFenceClose(line, openFence)) openFence = null
+        } else {
+            val opener = parseFenceOpener(line)
+            if (opener != null) {
+                openFence = opener
+            } else if (isBlank(line) && breakLength > 0) {
+                boundary = nextLineStart
+            }
+        }
+        if (lineEnd >= source.length) break
+        lineStart = nextLineStart
+    }
+    return boundary
+}
+
 private val HEADING_REGEX = Regex("^(#{1,6})(?:[ \\t]+(.*))?$")
 private val CLOSING_HASHES_REGEX = Regex("[ \\t]+#+[ \\t]*$")
 

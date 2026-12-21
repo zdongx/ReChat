@@ -37,7 +37,7 @@ import com.specktest.chat.ui.theme.ChatVisualTokens
 fun shouldRenderAsMarkdown(role: MessageRole): Boolean = role == MessageRole.ASSISTANT
 
 private sealed interface MarkdownContentState {
-    data class Blocks(val blocks: List<MarkdownRenderBlock>) : MarkdownContentState
+    data class Blocks(val blocks: List<MarkdownRenderedBlock>) : MarkdownContentState
     data object Fallback : MarkdownContentState
 }
 
@@ -52,13 +52,19 @@ fun MarkdownContent(
     content: String,
     tokens: ChatVisualTokens,
     modifier: Modifier = Modifier,
+    streaming: Boolean = false,
 ) {
-    val state = remember(content, tokens) {
+    val cache = remember(streaming) { if (streaming) MarkdownStreamCache() else null }
+    val state = remember(content, tokens, streaming) {
         try {
-            MarkdownContentState.Blocks(
-                MarkdownRenderModelBuilder.build(MarkdownParser.parse(content), tokens),
-            )
+            val blocks = if (cache != null) {
+                cache.update(content, tokens)
+            } else {
+                MarkdownStreamCache.buildStatic(content, tokens)
+            }
+            MarkdownContentState.Blocks(blocks)
         } catch (e: Exception) {
+            cache?.reset()
             AndroidAppLogger.error(
                 "markdown_render_failed",
                 e,
@@ -80,7 +86,7 @@ fun MarkdownContent(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             state.blocks.forEachIndexed { index, block ->
-                MarkdownBlockView(block = block, tokens = tokens, isFirst = index == 0)
+                MarkdownBlockView(view = block, tokens = tokens, isFirst = index == 0)
             }
         }
     }
@@ -88,6 +94,15 @@ fun MarkdownContent(
 
 @Composable
 private fun MarkdownBlockView(
+    view: MarkdownRenderedBlock,
+    tokens: ChatVisualTokens,
+    isFirst: Boolean,
+) {
+    MarkdownBlockContentView(block = view.block, tokens = tokens, isFirst = isFirst)
+}
+
+@Composable
+private fun MarkdownBlockContentView(
     block: MarkdownRenderBlock,
     tokens: ChatVisualTokens,
     isFirst: Boolean,
@@ -158,7 +173,7 @@ private fun MarkdownBlockView(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 block.blocks.forEachIndexed { index, child ->
-                    MarkdownBlockView(block = child, tokens = tokens, isFirst = index == 0)
+                    MarkdownBlockContentView(block = child, tokens = tokens, isFirst = index == 0)
                 }
             }
         }

@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,9 +36,16 @@ import androidx.compose.ui.unit.dp
 import com.specktest.chat.ui.components.ChatIcons
 import com.specktest.chat.ui.theme.ChatVisualTokens
 
+@Immutable
+data class ComposerUiState(
+    val inputText: String,
+    val inputError: String?,
+    val action: ComposerAction,
+)
+
 @Composable
 fun ChatComposer(
-    state: ChatUiState,
+    state: ComposerUiState,
     tokens: ChatVisualTokens,
     onInputChanged: (String) -> Unit,
     onSend: () -> Unit,
@@ -45,7 +53,7 @@ fun ChatComposer(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
 ) {
-    val action = composerAction(state)
+    val action = state.action
     val bodyStyle = MaterialTheme.typography.bodyLarge
     Column(
         modifier = modifier

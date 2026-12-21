@@ -14,11 +14,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -55,7 +57,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `initial state has history closed and empty`() = runTest {
+    fun `initial state has history closed and empty`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         val vm = ChatViewModel(repo, NoopLogger)
 
@@ -64,7 +66,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `history list maps observed conversations in source order`() = runTest {
+    fun `history list maps observed conversations in source order`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         repo.addConversation(Conversation(1L, "旧会话", 100L, 100L))
         repo.addConversation(Conversation(2L, "新会话", 200L, 200L))
@@ -77,7 +79,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `toggle and close history only change panel visibility`() = runTest {
+    fun `toggle and close history only change panel visibility`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         val vm = loadedViewModel(repo, 1L)
@@ -107,7 +109,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `open and close history during generation keeps generation running`() = runTest {
+    fun `open and close history during generation keeps generation running`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         val channel = Channel<StreamEvent>(Channel.UNLIMITED)
@@ -131,7 +133,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `select current conversation only closes history without stopping generation`() = runTest {
+    fun `select current conversation only closes history without stopping generation`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         val channel = Channel<StreamEvent>(Channel.UNLIMITED)
@@ -155,7 +157,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `select other conversation switches context clears input and persists active`() = runTest {
+    fun `select other conversation switches context clears input and persists active`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         val vm = loadedViewModel(repo, 1L)
@@ -177,7 +179,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `switch during generation stops original preserving partial stopped and target unaffected`() = runTest {
+    fun `switch during generation stops original preserving partial stopped and target unaffected`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         val channel = Channel<StreamEvent>(Channel.UNLIMITED)
@@ -209,7 +211,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `new conversation stops generation creates switches to empty and keeps old in history`() = runTest {
+    fun `new conversation stops generation creates switches to empty and keeps old in history`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         val channel = Channel<StreamEvent>(Channel.UNLIMITED)
@@ -246,7 +248,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `repeated new conversation creates distinct conversations sequentially`() = runTest {
+    fun `repeated new conversation creates distinct conversations sequentially`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         val vm = loadedViewModel(repo, null)
         val firstId = vm.uiState.value.conversationId
@@ -266,7 +268,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `select missing conversation keeps current conversation and closes history`() = runTest {
+    fun `select missing conversation keeps current conversation and closes history`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         val vm = loadedViewModel(repo, 1L)
@@ -283,7 +285,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `history updates title and order when conversation changes while panel open`() = runTest {
+    fun `history updates title and order when conversation changes while panel open`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         repo.addConversation(Conversation(1L, "新对话", 100L, 100L))
         val vm = loadedViewModel(repo, 1L)
@@ -300,7 +302,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `new conversation failure keeps current conversation state`() = runTest {
+    fun `new conversation failure keeps current conversation state`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         val vm = loadedViewModel(repo, 1L)
@@ -320,7 +322,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `switch during auto compaction stops generation resets compacting and preserves partial`() = runTest {
+    fun `switch during auto compaction stops generation resets compacting and preserves partial`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         val channel = Channel<StreamEvent>(Channel.UNLIMITED)
@@ -346,7 +348,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `switch during manual compaction cancels job without stop call and loads target context`() = runTest {
+    fun `switch during manual compaction cancels job without stop call and loads target context`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         repo.setContextUsage(1L, ContextUsage(usagePercent = 50, isCompacted = false, canCompact = true))
@@ -372,7 +374,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `new conversation during manual compaction resets state and starts normal context`() = runTest {
+    fun `new conversation during manual compaction resets state and starts normal context`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         seedTwoConversations(repo)
         repo.setContextUsage(1L, ContextUsage(usagePercent = 50, isCompacted = false, canCompact = true))
@@ -396,7 +398,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `history model maps cleaned preview and placeholder`() = runTest {
+    fun `history model maps cleaned preview and placeholder`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         repo.addConversation(
             Conversation(1L, "有摘要", 100L, 100L, lastMessagePreview = "## 标题\n**加粗** 内容"),
@@ -413,7 +415,7 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `history preview updates when repository emits a changed preview`() = runTest {
+    fun `history preview updates when repository emits a changed preview`() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val repo = FakeChatRepository()
         repo.addConversation(Conversation(1L, "会话", 100L, 100L, lastMessagePreview = "旧摘要"))
         val vm = ChatViewModel(repo, NoopLogger)
@@ -424,4 +426,87 @@ class ChatHistoryViewModelTest {
         )
         assertEquals("新的摘要", vm.uiState.value.historyConversations.single().preview)
     }
+
+    @Test
+    fun `switch during streaming preserves buffered content and cancels old publish window`() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repo = FakeChatRepository()
+            seedTwoConversations(repo)
+            val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+            repo.enqueueStream(channel.receiveAsFlow())
+            val vm = loadedViewModel(repo, 1L)
+            vm.onIntent(ChatIntent.InputChanged("新问题"))
+            vm.onIntent(ChatIntent.Send)
+            channel.trySend(StreamEvent.Delta("半句"))
+            channel.trySend(StreamEvent.Delta("继续"))
+
+            vm.onIntent(ChatIntent.SelectConversation(2L))
+            runCurrent()
+
+            val state = vm.uiState.value
+            assertEquals(2L, state.conversationId)
+            assertEquals(listOf("B 的问题", "B 的回复"), state.messages.map { it.content })
+            assertEquals(1, repo.stopCalls.size)
+            assertEquals("半句继续", repo.stopCalls.first().third)
+
+            val afterSwitch = vm.uiState.value
+            advanceTimeBy(500)
+            runCurrent()
+            assertSame(afterSwitch, vm.uiState.value)
+        }
+
+    @Test
+    fun `new conversation during streaming preserves buffered content and keeps target empty`() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repo = FakeChatRepository()
+            seedTwoConversations(repo)
+            val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+            repo.enqueueStream(channel.receiveAsFlow())
+            val vm = loadedViewModel(repo, 1L)
+            vm.onIntent(ChatIntent.InputChanged("新问题"))
+            vm.onIntent(ChatIntent.Send)
+            channel.trySend(StreamEvent.Delta("A"))
+            channel.trySend(StreamEvent.Delta("B"))
+
+            vm.onIntent(ChatIntent.NewConversation)
+            runCurrent()
+
+            val state = vm.uiState.value
+            assertTrue(state.conversationId != 1L && state.conversationId != 2L)
+            assertTrue(state.messages.isEmpty())
+            assertFalse(state.isGenerating)
+            assertEquals(1, repo.stopCalls.size)
+            assertEquals("AB", repo.stopCalls.first().third)
+
+            val newState = vm.uiState.value
+            advanceTimeBy(500)
+            runCurrent()
+            assertSame(newState, vm.uiState.value)
+        }
+
+    @Test
+    fun `leaving conversation during streaming preserves buffered content as stopped`() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repo = FakeChatRepository()
+            val vm = loadedViewModel(repo)
+            val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+            repo.enqueueStream(channel.receiveAsFlow())
+            vm.onIntent(ChatIntent.InputChanged("问题"))
+            vm.onIntent(ChatIntent.Send)
+            channel.trySend(StreamEvent.Delta("A"))
+            channel.trySend(StreamEvent.Delta("B"))
+
+            vm.onIntent(ChatIntent.LeaveConversation)
+
+            val state = vm.uiState.value
+            assertFalse(state.isGenerating)
+            assertEquals(MessageStatus.STOPPED, state.messages[1].status)
+            assertEquals("AB", state.messages[1].content)
+            assertEquals("AB", repo.stopCalls.first().third)
+
+            val stoppedState = vm.uiState.value
+            advanceTimeBy(500)
+            runCurrent()
+            assertSame(stoppedState, vm.uiState.value)
+        }
 }

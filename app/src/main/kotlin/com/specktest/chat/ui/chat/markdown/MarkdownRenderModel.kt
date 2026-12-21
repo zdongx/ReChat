@@ -54,7 +54,12 @@ object MarkdownRenderModelBuilder {
     fun build(
         document: MarkdownDocument,
         tokens: ChatVisualTokens,
-    ): List<MarkdownRenderBlock> = document.blocks.map { block -> buildBlock(block, tokens) }
+    ): List<MarkdownRenderBlock> = buildBlocks(document.blocks, tokens)
+
+    fun buildBlocks(
+        blocks: List<MarkdownBlock>,
+        tokens: ChatVisualTokens,
+    ): List<MarkdownRenderBlock> = blocks.map { block -> buildBlock(block, tokens) }
 
     private fun buildBlock(
         block: MarkdownBlock,

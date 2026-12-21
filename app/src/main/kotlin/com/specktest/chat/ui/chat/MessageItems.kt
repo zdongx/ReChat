@@ -109,6 +109,7 @@ fun AssistantMessageCard(
                                 content = message.content,
                                 tokens = tokens,
                                 modifier = Modifier.weight(1f, fill = false),
+                                streaming = visualState == MessageVisualState.STREAMING,
                             )
                             if (visualState == MessageVisualState.STREAMING) {
                                 StreamingCursor(tokens = tokens)
