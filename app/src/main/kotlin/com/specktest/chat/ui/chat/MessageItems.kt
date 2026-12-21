@@ -25,8 +25,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -105,11 +110,11 @@ fun AssistantMessageCard(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.Bottom,
                         ) {
-                            MarkdownContent(
-                                content = message.content,
+                            StreamingAssistantContent(
+                                message = message,
+                                visualState = visualState,
                                 tokens = tokens,
                                 modifier = Modifier.weight(1f, fill = false),
-                                streaming = visualState == MessageVisualState.STREAMING,
                             )
                             if (visualState == MessageVisualState.STREAMING) {
                                 StreamingCursor(tokens = tokens)
@@ -127,6 +132,145 @@ fun AssistantMessageCard(
         }
     }
 }
+
+private const val MAX_FRAME_GAP_SECONDS = 0.3
+private const val FALLBACK_FRAME_SECONDS = 1.0 / 60.0
+
+@Composable
+private fun StreamingAssistantContent(
+    message: MessageUiModel,
+    visualState: MessageVisualState?,
+    tokens: ChatVisualTokens,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val animationsEnabled = remember { systemAnimationsEnabled(context) }
+    val graphemeText = remember(message.content) { GraphemeText.of(message.content) }
+    val targetUnits = graphemeText.unitCount
+    val isStreaming = visualState == MessageVisualState.STREAMING
+    var revealedUnits by remember(message.id) {
+        mutableIntStateOf(if (isStreaming && animationsEnabled) 0 else targetUnits)
+    }
+    val reveal = remember(message.id) { TypewriterReveal() }
+    val latestTargetUnits by rememberUpdatedState(targetUnits)
+    val latestVisualState by rememberUpdatedState(visualState)
+
+    LaunchedEffect(message.id, isStreaming, animationsEnabled) {
+        if (!animationsEnabled) {
+            revealedUnits = latestTargetUnits
+            return@LaunchedEffect
+        }
+        if (isStreaming) {
+            var lastFrameNanos = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    val target = latestTargetUnits
+                    val visual = latestVisualState
+                    if (visual != MessageVisualState.STREAMING) {
+                        if (visual == MessageVisualState.COMPLETED) {
+                            if (revealedUnits < target) {
+                                val dt = if (lastFrameNanos == 0L) {
+                                    FALLBACK_FRAME_SECONDS
+                                } else {
+                                    (now - lastFrameNanos) / 1_000_000_000.0
+                                }
+                                revealedUnits = if (dt > MAX_FRAME_GAP_SECONDS) {
+                                    target
+                                } else {
+                                    reveal.advance(revealedUnits, target, dt, draining = true)
+                                }
+                            }
+                        } else {
+                            revealedUnits = target
+                        }
+                    } else if (revealedUnits > target) {
+                        revealedUnits = target
+                    } else if (lastFrameNanos == 0L) {
+                        if (revealedUnits < target) revealedUnits = 1
+                    } else {
+                        val dt = (now - lastFrameNanos) / 1_000_000_000.0
+                        revealedUnits = if (dt > MAX_FRAME_GAP_SECONDS) {
+                            target
+                        } else {
+                            reveal.advance(revealedUnits, target, dt)
+                        }
+                    }
+                    lastFrameNanos = now
+                }
+                if (latestVisualState != MessageVisualState.STREAMING) break
+            }
+            return@LaunchedEffect
+        }
+
+        when (latestVisualState) {
+            MessageVisualState.COMPLETED -> {
+                val target = latestTargetUnits
+                if (revealedUnits < target) {
+                    drainCompleted(reveal, revealedUnits, target) { revealedUnits = it }
+                    revealedUnits = target
+                } else if (revealedUnits > target) {
+                    revealedUnits = target
+                }
+            }
+
+            else -> revealedUnits = latestTargetUnits
+        }
+    }
+
+    val effectiveUnits = if (!animationsEnabled) {
+        targetUnits
+    } else {
+        revealedUnits.coerceIn(0, targetUnits)
+    }
+    val visibleText = remember(message.content, effectiveUnits) {
+        if (effectiveUnits >= graphemeText.unitCount) {
+            message.content
+        } else {
+            graphemeText.substringForUnits(effectiveUnits)
+        }
+    }
+    val useStreamingMarkdown = visualState == MessageVisualState.STREAMING ||
+        effectiveUnits < targetUnits
+    MarkdownContent(
+        content = visibleText,
+        tokens = tokens,
+        modifier = modifier,
+        streaming = useStreamingMarkdown,
+    )
+}
+
+private suspend fun drainCompleted(
+    reveal: TypewriterReveal,
+    startUnits: Int,
+    targetUnits: Int,
+    onProgress: (Int) -> Unit,
+) {
+    var displayed = startUnits
+    var lastFrameNanos = 0L
+    while (displayed < targetUnits) {
+        withFrameNanos { now ->
+            val dt = if (lastFrameNanos == 0L) {
+                FALLBACK_FRAME_SECONDS
+            } else {
+                (now - lastFrameNanos) / 1_000_000_000.0
+            }
+            displayed = if (dt > MAX_FRAME_GAP_SECONDS) {
+                targetUnits
+            } else {
+                reveal.advance(displayed, targetUnits, dt, draining = true)
+            }
+            lastFrameNanos = now
+            onProgress(displayed)
+        }
+    }
+}
+
+private fun systemAnimationsEnabled(context: android.content.Context): Boolean =
+    Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f,
+    ) != 0f
 
 @Composable
 private fun StatusRow(
@@ -230,13 +374,7 @@ private fun ErrorRow(
 @Composable
 private fun StreamingCursor(tokens: ChatVisualTokens) {
     val context = LocalContext.current
-    val animationsEnabled = remember {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        ) != 0f
-    }
+    val animationsEnabled = remember { systemAnimationsEnabled(context) }
     val alpha = if (animationsEnabled) {
         val transition = rememberInfiniteTransition(label = "cursor")
         val animated by transition.animateFloat(
