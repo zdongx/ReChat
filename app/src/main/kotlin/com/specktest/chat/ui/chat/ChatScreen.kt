@@ -3,12 +3,14 @@ package com.specktest.chat.ui.chat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
@@ -20,7 +22,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,8 +52,14 @@ fun ChatScreen(
     LaunchedEffect(conversationId) {
         viewModel.onIntent(ChatIntent.Load(conversationId))
     }
-    BackHandler(enabled = state.isHistoryOpen) {
-        viewModel.onIntent(ChatIntent.CloseHistory)
+    var isDrawerMounted by remember { mutableStateOf(state.isHistoryOpen) }
+    LaunchedEffect(state.isHistoryOpen) {
+        if (state.isHistoryOpen) isDrawerMounted = true
+    }
+    BackHandler(enabled = isDrawerMounted) {
+        if (state.isHistoryOpen) {
+            viewModel.onIntent(ChatIntent.CloseHistory)
+        }
     }
 
     val listState = rememberLazyListState()
@@ -144,23 +154,29 @@ fun ChatScreen(
         action = composerAction(state),
     )
 
-    Scaffold(
-        containerColor = tokens.pageBackground,
-        topBar = {
-            ChatTopBar(
-                title = state.title,
-                tokens = tokens,
-                onHistory = onHistory,
-                onNewConversation = onNewConversation,
-            )
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tokens.pageBackground),
+    ) {
+        Scaffold(
+            containerColor = tokens.pageBackground,
+            topBar = {
+                ChatTopBar(
+                    title = state.title,
+                    tokens = tokens,
+                    onHistory = onHistory,
+                    onNewConversation = onNewConversation,
+                )
+            },
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .imePadding(),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
                 when {
                     !state.isLoaded -> Box(
                         modifier = Modifier
@@ -217,26 +233,29 @@ fun ChatScreen(
                     )
                 }
 
-                ChatComposer(
-                    state = composerState,
-                    tokens = tokens,
-                    onInputChanged = onInputChanged,
-                    onSend = onSend,
-                    onStop = onStop,
-                    focusRequester = focusRequester,
-                )
+                    ChatComposer(
+                        state = composerState,
+                        tokens = tokens,
+                        onInputChanged = onInputChanged,
+                        onSend = onSend,
+                        onStop = onStop,
+                        focusRequester = focusRequester,
+                    )
+                }
             }
+        }
 
-            if (state.isHistoryOpen) {
-                HistoryDrawer(
-                    conversations = state.historyConversations,
-                    currentConversationId = state.conversationId,
-                    tokens = tokens,
-                    onSelectConversation = { viewModel.onIntent(ChatIntent.SelectConversation(it)) },
-                    onClose = { viewModel.onIntent(ChatIntent.CloseHistory) },
-                    onNewConversation = onNewConversation,
-                )
-            }
+        if (isDrawerMounted) {
+            HistoryDrawer(
+                conversations = state.historyConversations,
+                currentConversationId = state.conversationId,
+                tokens = tokens,
+                onSelectConversation = { viewModel.onIntent(ChatIntent.SelectConversation(it)) },
+                onClose = { viewModel.onIntent(ChatIntent.CloseHistory) },
+                onNewConversation = onNewConversation,
+                isOpen = state.isHistoryOpen,
+                onExitFinished = { isDrawerMounted = false },
+            )
         }
     }
 }

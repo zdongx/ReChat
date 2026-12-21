@@ -192,6 +192,7 @@ class ThemeTokensTest {
         text(theme, "codeCardLabel/codeCardBackground", tokens.codeCardLabel, tokens.codeCardBackground)
         text(theme, "inputContent/inputContainer", tokens.inputContent, tokens.inputContainer)
         text(theme, "inputPlaceholder/inputContainer", tokens.inputPlaceholder, tokens.inputContainer)
+        text(theme, "drawerSearchContent/brandContainer", tokens.onBrandContainer, tokens.brandContainer)
 
         // Non-text >= 3:1
         nonText(theme, "white/stop", Color.White, tokens.stop)

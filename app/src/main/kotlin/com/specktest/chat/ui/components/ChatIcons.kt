@@ -96,6 +96,18 @@ object ChatIcons {
         }
     }
 
+    val Search: ImageVector = icon("Search") {
+        stroke(2f) {
+            moveTo(11f, 4.5f)
+            curveTo(7.4f, 4.5f, 4.5f, 7.4f, 4.5f, 11f)
+            curveTo(4.5f, 14.6f, 7.4f, 17.5f, 11f, 17.5f)
+            curveTo(14.6f, 17.5f, 17.5f, 14.6f, 17.5f, 11f)
+            curveTo(17.5f, 7.4f, 14.6f, 4.5f, 11f, 4.5f)
+            close()
+            moveTo(16.2f, 16.2f); lineTo(20f, 20f)
+        }
+    }
+
     val ArrowUpRight: ImageVector = icon("ArrowUpRight") {
         stroke {
             moveTo(7f, 17f); lineTo(17f, 7f)
