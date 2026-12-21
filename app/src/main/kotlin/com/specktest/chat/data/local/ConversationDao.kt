@@ -4,12 +4,20 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import com.specktest.chat.data.local.entities.ConversationEntity
+import com.specktest.chat.data.local.entities.ConversationWithPreview
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ConversationDao {
-    @Query("SELECT * FROM conversations ORDER BY updated_at DESC, id DESC")
-    fun observeConversations(): Flow<List<ConversationEntity>>
+    @Query(
+        "SELECT c.*, (" +
+            "SELECT substr(m.content, 1, 200) FROM messages m " +
+            "WHERE m.conversation_id = c.id AND m.content != '' " +
+            "ORDER BY m.id DESC LIMIT 1" +
+            ") AS last_preview " +
+            "FROM conversations c ORDER BY c.updated_at DESC, c.id DESC",
+    )
+    fun observeConversationsWithPreview(): Flow<List<ConversationWithPreview>>
 
     @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ConversationEntity?

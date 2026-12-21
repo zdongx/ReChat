@@ -8,6 +8,7 @@ data class HistoryConversationUiModel(
     val id: Long,
     val title: String,
     val updatedAt: Long,
+    val preview: String = "",
 )
 
 data class MessageUiModel(

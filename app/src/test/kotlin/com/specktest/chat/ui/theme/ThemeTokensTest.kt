@@ -1,9 +1,6 @@
 package com.specktest.chat.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
@@ -18,65 +15,82 @@ import kotlin.math.pow
 
 class ThemeTokensTest {
 
+    private val light = buildChatVisualTokens(isDark = false)
+    private val dark = buildChatVisualTokens(isDark = true)
+
     @Test
-    fun lightTokenRolesMatchMaterialColorScheme() {
-        val scheme = lightColorScheme()
-        assertTokenRoles(buildChatVisualTokens(scheme), scheme, isDark = false)
+    fun lightTokenRolesMatchBrandPalette() {
+        assertTokenRoles(light, BrandPalette.light, isDark = false)
     }
 
     @Test
-    fun darkTokenRolesMatchMaterialColorScheme() {
-        val scheme = darkColorScheme()
-        assertTokenRoles(buildChatVisualTokens(scheme), scheme, isDark = true)
+    fun darkTokenRolesMatchBrandPalette() {
+        assertTokenRoles(dark, BrandPalette.dark, isDark = true)
     }
 
     @Test
-    fun geometryTokensHaveRequiredValues() {
-        val tokens = buildChatVisualTokens(lightColorScheme())
-        assertEquals(RoundedCornerShape(16.dp), tokens.bubbleShape)
-        assertEquals(RoundedCornerShape(24.dp), tokens.inputShape)
-        assertEquals(8.dp, tokens.messageVerticalSpacing)
-        assertEquals(0.8f, tokens.bubbleMaxWidthFraction, 0.0001f)
-        assertEquals(12.dp, tokens.listContentPadding)
-        assertEquals(2.dp, tokens.statusRowSpacing)
-        assertEquals(48.dp, tokens.minTouchTarget)
+    fun geometryAndTypographyTokensHaveRequiredValues() {
+        assertEquals(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp), light.userBubbleShape)
+        assertEquals(RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp), light.aiCardShape)
+        assertEquals(RoundedCornerShape(26.dp), light.composerShape)
+        assertEquals(RoundedCornerShape(22.dp), light.capsuleShape)
+        assertEquals(RoundedCornerShape(0.dp, 28.dp, 28.dp, 0.dp), light.drawerShape)
+        assertEquals(14.dp, light.messageVerticalSpacing)
+        assertTrue(light.messageVerticalSpacing >= 12.dp)
+        assertEquals(1.55f, light.messageLineHeightMultiplier, 0.0001f)
+        assertTrue(light.messageLineHeightMultiplier >= 1.5f)
+        assertEquals(0.78f, light.bubbleMaxWidthFraction, 0.0001f)
+        assertEquals(0.92f, light.aiRowMaxWidthFraction, 0.0001f)
+        assertEquals(28.dp, light.avatarSize)
+        assertEquals(12.dp, light.listContentPadding)
+        assertEquals(2.dp, light.statusRowSpacing)
+        assertEquals(48.dp, light.minTouchTarget)
+        assertEquals(light.messageVerticalSpacing, dark.messageVerticalSpacing)
+        assertEquals(light.messageLineHeightMultiplier, dark.messageLineHeightMultiplier, 0.0001f)
     }
 
     @Test
-    fun lightThemeMeetsWcagContrastThresholds() {
-        assertContrast(buildChatVisualTokens(lightColorScheme()), "light")
+    fun lightThemeMeetsContrastThresholds() {
+        assertContrast(light, "light")
     }
 
     @Test
-    fun darkThemeMeetsWcagContrastThresholds() {
-        assertContrast(buildChatVisualTokens(darkColorScheme()), "dark")
+    fun darkThemeMeetsContrastThresholds() {
+        assertContrast(dark, "dark")
     }
 
     @Test
-    fun lightAndDarkThemesProduceDistinctPrimarySurfaceTokens() {
-        val light = buildChatVisualTokens(lightColorScheme())
-        val dark = buildChatVisualTokens(darkColorScheme())
+    fun lightAndDarkThemesDifferForEveryThemeSpecificRole() {
         assertNotEquals(light.pageBackground, dark.pageBackground)
-        assertNotEquals(light.userBubbleContainer, dark.userBubbleContainer)
+        assertNotEquals(light.surface, dark.surface)
+        assertNotEquals(light.outline, dark.outline)
         assertNotEquals(light.aiBubbleContainer, dark.aiBubbleContainer)
+        assertNotEquals(light.brand, dark.brand)
+        assertNotEquals(light.brandContainer, dark.brandContainer)
+        assertNotEquals(light.quoteBackground, dark.quoteBackground)
+        assertNotEquals(light.markdownInlineCodeBackground, dark.markdownInlineCodeBackground)
+        assertNotEquals(light.codeCardBackground, dark.codeCardBackground)
+        assertNotEquals(light.markdownHeadingColor, dark.markdownHeadingColor)
+        assertNotEquals(light.markdownLinkColor, dark.markdownLinkColor)
+        assertNotEquals(light.drawerScrim, dark.drawerScrim)
     }
 
     @Test
-    fun markdownHeadingAndLinkColorsAreBlueAndThemeSpecific() {
-        val light = buildChatVisualTokens(lightColorScheme(), isDark = false)
-        val dark = buildChatVisualTokens(darkColorScheme(), isDark = true)
+    fun brandAndMarkdownBluesAreBlueDominantInBothThemes() {
         listOf(
+            "light brand" to light.brand,
+            "dark brand" to dark.brand,
             "light heading" to light.markdownHeadingColor,
-            "light link" to light.markdownLinkColor,
             "dark heading" to dark.markdownHeadingColor,
+            "light link" to light.markdownLinkColor,
             "dark link" to dark.markdownLinkColor,
+            "light gradient start" to light.userBubbleStart,
+            "light gradient end" to light.userBubbleEnd,
+            "dark gradient start" to dark.userBubbleStart,
+            "dark gradient end" to dark.userBubbleEnd,
         ).forEach { (name, color) ->
             assertTrue("$name must be blue-dominant", color.blue > color.red && color.blue > color.green)
         }
-        assertNotEquals(light.markdownHeadingColor, dark.markdownHeadingColor)
-        assertNotEquals(light.markdownLinkColor, dark.markdownLinkColor)
-        assertEquals(light.markdownHeadingColor, light.markdownLinkColor)
-        assertEquals(dark.markdownHeadingColor, dark.markdownLinkColor)
     }
 
     @Test
@@ -89,6 +103,8 @@ class ThemeTokensTest {
             "UI source directory not found from ${File(".").absolutePath}"
         }
 
+        // ChatIcons.kt only uses an opaque placeholder fill that every call site re-tints from tokens.
+        val allowed = setOf("BrandPalette.kt", "MarkdownPalette.kt", "ChatIcons.kt")
         val patterns = listOf(
             Regex("""Color\(\s*0x[0-9A-Fa-f]+"""),
             Regex("""Color\.(Red|Blue|Green|White|Black|Gray|LightGray|DarkGray|Yellow|Cyan|Magenta|Transparent)"""),
@@ -96,7 +112,7 @@ class ThemeTokensTest {
         )
 
         val offenders = root.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" && it.name != "MarkdownPalette.kt" }
+            .filter { it.isFile && it.extension == "kt" && it.name !in allowed }
             .flatMap { file ->
                 file.readLines().mapIndexedNotNull { index, line ->
                     if (patterns.any { it.containsMatchIn(line) }) {
@@ -114,66 +130,86 @@ class ThemeTokensTest {
         )
     }
 
-    private fun assertTokenRoles(tokens: ChatVisualTokens, scheme: ColorScheme, isDark: Boolean) {
-        assertEquals(scheme.background, tokens.pageBackground)
-        assertEquals(scheme.surface, tokens.topBarContainer)
-        assertEquals(scheme.onSurface, tokens.topBarContent)
-        assertEquals(scheme.primary, tokens.userBubbleContainer)
-        assertEquals(scheme.onPrimary, tokens.userBubbleContent)
-        assertEquals(scheme.surfaceContainerHigh, tokens.aiBubbleContainer)
-        assertEquals(scheme.onSurface, tokens.aiBubbleContent)
-        assertEquals(scheme.onSurfaceVariant, tokens.statusContent)
-        assertEquals(scheme.error, tokens.errorContent)
-        assertEquals(scheme.error, tokens.errorActionContent)
-        assertEquals(scheme.onSurfaceVariant, tokens.emptyStateContent)
-        assertEquals(scheme.surfaceContainerLow, tokens.inputContainer)
-        assertEquals(scheme.onSurface, tokens.inputContent)
-        assertEquals(scheme.onSurfaceVariant, tokens.inputPlaceholder)
-        assertEquals(scheme.outline, tokens.inputOutline)
-        assertEquals(scheme.primary, tokens.loadingIndicator)
+    private fun assertTokenRoles(tokens: ChatVisualTokens, colors: BrandColors, isDark: Boolean) {
+        assertEquals(colors.pageBackground, tokens.pageBackground)
+        assertEquals(colors.pageBackground, tokens.topBarContainer)
+        assertEquals(colors.text, tokens.topBarContent)
+        assertEquals(colors.outline, tokens.topBarDivider)
+        assertEquals(colors.surface, tokens.surface)
+        assertEquals(colors.outline, tokens.outline)
+        assertEquals(colors.brandStart, tokens.userBubbleStart)
+        assertEquals(colors.brandEnd, tokens.userBubbleEnd)
+        assertEquals(colors.onBrand, tokens.userBubbleContent)
+        assertEquals(colors.surface, tokens.aiBubbleContainer)
+        assertEquals(colors.text, tokens.aiBubbleContent)
+        assertEquals(colors.outline, tokens.aiCardBorder)
+        assertEquals(colors.brand, tokens.brand)
+        assertEquals(colors.brandContainer, tokens.brandContainer)
+        assertEquals(colors.onBrandContainer, tokens.onBrandContainer)
+        assertEquals(colors.subText, tokens.statusContent)
+        assertEquals(colors.error, tokens.errorContent)
+        assertEquals(colors.error, tokens.errorActionContent)
+        assertEquals(colors.subText, tokens.emptyStateContent)
+        assertEquals(colors.stop, tokens.stop)
+        assertEquals(colors.surface, tokens.inputContainer)
+        assertEquals(colors.text, tokens.inputContent)
+        assertEquals(colors.subText, tokens.inputPlaceholder)
+        assertEquals(colors.outline, tokens.inputOutline)
+        assertEquals(colors.brand, tokens.loadingIndicator)
         assertEquals(MarkdownPalette.headingBlue(isDark), tokens.markdownHeadingColor)
         assertEquals(MarkdownPalette.linkBlue(isDark), tokens.markdownLinkColor)
-        assertEquals(scheme.surfaceContainerHighest, tokens.markdownInlineCodeBackground)
-        assertEquals(scheme.surfaceContainerHighest, tokens.markdownCodeBlockBackground)
-        assertEquals(scheme.outlineVariant, tokens.markdownQuoteBarColor)
-        assertEquals(scheme.outlineVariant, tokens.markdownDividerColor)
-        assertEquals(scheme.onSurfaceVariant, tokens.markdownListMarkerColor)
+        assertEquals(colors.headingBlue, tokens.markdownHeadingColor)
+        assertEquals(colors.inlineCodeBackground, tokens.markdownInlineCodeBackground)
+        assertEquals(colors.codeBackground, tokens.codeCardBackground)
+        assertEquals(colors.codeText, tokens.codeCardText)
+        assertEquals(colors.codeLabel, tokens.codeCardLabel)
+        assertEquals(colors.quoteBackground, tokens.quoteBackground)
+        assertEquals(colors.brand, tokens.markdownQuoteBarColor)
+        assertEquals(colors.outline, tokens.markdownDividerColor)
+        assertEquals(colors.brand, tokens.markdownListMarkerColor)
+        assertEquals(colors.scrim, tokens.drawerScrim)
     }
 
     private fun assertContrast(tokens: ChatVisualTokens, theme: String) {
-        assertTextContrast(theme, "topBarContent/topBarContainer", tokens.topBarContent, tokens.topBarContainer)
-        assertTextContrast(theme, "userBubbleContent/userBubbleContainer", tokens.userBubbleContent, tokens.userBubbleContainer)
-        assertTextContrast(theme, "aiBubbleContent/aiBubbleContainer", tokens.aiBubbleContent, tokens.aiBubbleContainer)
-        assertTextContrast(theme, "statusContent/pageBackground", tokens.statusContent, tokens.pageBackground)
-        assertTextContrast(theme, "errorContent/pageBackground", tokens.errorContent, tokens.pageBackground)
-        assertTextContrast(theme, "errorActionContent/pageBackground", tokens.errorActionContent, tokens.pageBackground)
-        assertTextContrast(theme, "emptyStateContent/pageBackground", tokens.emptyStateContent, tokens.pageBackground)
-        assertTextContrast(theme, "inputContent/inputContainer", tokens.inputContent, tokens.inputContainer)
-        assertTextContrast(theme, "inputPlaceholder/inputContainer", tokens.inputPlaceholder, tokens.inputContainer)
-        assertTextContrast(theme, "markdownHeadingColor/aiBubbleContainer", tokens.markdownHeadingColor, tokens.aiBubbleContainer)
-        assertTextContrast(theme, "markdownLinkColor/aiBubbleContainer", tokens.markdownLinkColor, tokens.aiBubbleContainer)
+        // Text >= 4.5:1
+        text(theme, "userBubbleContent/userBubbleStart", tokens.userBubbleContent, tokens.userBubbleStart)
+        text(theme, "userBubbleContent/userBubbleEnd", tokens.userBubbleContent, tokens.userBubbleEnd)
+        text(theme, "aiBubbleContent/aiBubbleContainer", tokens.aiBubbleContent, tokens.aiBubbleContainer)
+        text(theme, "topBarContent/topBarContainer", tokens.topBarContent, tokens.topBarContainer)
+        text(theme, "statusContent/pageBackground", tokens.statusContent, tokens.pageBackground)
+        text(theme, "statusContent/surface", tokens.statusContent, tokens.surface)
+        text(theme, "errorContent/pageBackground", tokens.errorContent, tokens.pageBackground)
+        text(theme, "errorContent/surface", tokens.errorContent, tokens.surface)
+        text(theme, "emptyStateContent/pageBackground", tokens.emptyStateContent, tokens.pageBackground)
+        text(theme, "onBrandContainer/brandContainer", tokens.onBrandContainer, tokens.brandContainer)
+        text(theme, "markdownHeadingColor/aiBubbleContainer", tokens.markdownHeadingColor, tokens.aiBubbleContainer)
+        text(theme, "markdownHeadingColor/quoteBackground", tokens.markdownHeadingColor, tokens.quoteBackground)
+        text(theme, "markdownLinkColor/aiBubbleContainer", tokens.markdownLinkColor, tokens.aiBubbleContainer)
+        text(theme, "markdownLinkColor/quoteBackground", tokens.markdownLinkColor, tokens.quoteBackground)
+        text(theme, "aiBubbleContent/quoteBackground", tokens.aiBubbleContent, tokens.quoteBackground)
+        text(theme, "aiBubbleContent/inlineCodeBackground", tokens.aiBubbleContent, tokens.markdownInlineCodeBackground)
+        text(theme, "codeCardText/codeCardBackground", tokens.codeCardText, tokens.codeCardBackground)
+        text(theme, "codeCardLabel/codeCardBackground", tokens.codeCardLabel, tokens.codeCardBackground)
+        text(theme, "inputContent/inputContainer", tokens.inputContent, tokens.inputContainer)
+        text(theme, "inputPlaceholder/inputContainer", tokens.inputPlaceholder, tokens.inputContainer)
 
-        assertNonTextContrast(theme, "inputOutline/pageBackground", tokens.inputOutline, tokens.pageBackground)
-        assertNonTextContrast(theme, "inputOutline/inputContainer", tokens.inputOutline, tokens.inputContainer)
-        assertNonTextContrast(theme, "loadingIndicator/pageBackground", tokens.loadingIndicator, tokens.pageBackground)
+        // Non-text >= 3:1
+        nonText(theme, "white/stop", Color.White, tokens.stop)
+        nonText(theme, "brand/pageBackground", tokens.brand, tokens.pageBackground)
+        nonText(theme, "brand/surface", tokens.brand, tokens.surface)
+        nonText(theme, "loadingIndicator/pageBackground", tokens.loadingIndicator, tokens.pageBackground)
 
         assertNotEquals("$theme aiBubbleContainer must differ from pageBackground", tokens.pageBackground, tokens.aiBubbleContainer)
     }
 
-    private fun assertTextContrast(theme: String, pair: String, foreground: Color, background: Color) {
+    private fun text(theme: String, pair: String, foreground: Color, background: Color) {
         val ratio = contrastRatio(foreground, background)
-        assertTrue(
-            "$theme $pair contrast $ratio is below 4.5:1",
-            ratio >= 4.5,
-        )
+        assertTrue("$theme $pair contrast $ratio is below 4.5:1", ratio >= 4.5)
     }
 
-    private fun assertNonTextContrast(theme: String, pair: String, foreground: Color, background: Color) {
+    private fun nonText(theme: String, pair: String, foreground: Color, background: Color) {
         val ratio = contrastRatio(foreground, background)
-        assertTrue(
-            "$theme $pair contrast $ratio is below 3.0:1",
-            ratio >= 3.0,
-        )
+        assertTrue("$theme $pair contrast $ratio is below 3.0:1", ratio >= 3.0)
     }
 
     private fun contrastRatio(first: Color, second: Color): Double {

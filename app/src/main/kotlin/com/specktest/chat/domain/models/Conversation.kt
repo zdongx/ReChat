@@ -7,4 +7,5 @@ data class Conversation(
     val title: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val lastMessagePreview: String? = null,
 )

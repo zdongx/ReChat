@@ -1,7 +1,5 @@
 package com.specktest.chat.ui.chat.markdown
 
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -19,8 +17,8 @@ import org.junit.Test
 
 class MarkdownRenderModelTest {
 
-    private val lightTokens: ChatVisualTokens = buildChatVisualTokens(lightColorScheme(), isDark = false)
-    private val darkTokens: ChatVisualTokens = buildChatVisualTokens(darkColorScheme(), isDark = true)
+    private val lightTokens: ChatVisualTokens = buildChatVisualTokens(isDark = false)
+    private val darkTokens: ChatVisualTokens = buildChatVisualTokens(isDark = true)
 
     private fun render(
         source: String,

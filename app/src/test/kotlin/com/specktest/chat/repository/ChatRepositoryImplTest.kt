@@ -40,8 +40,8 @@ import org.junit.Test
 class ChatRepositoryImplTest {
 
     private class Env {
-        val conversationDao = FakeConversationDao()
         val messageDao = FakeMessageDao()
+        val conversationDao = FakeConversationDao(messageDao)
         val preferences = FakeAppPreferences()
         val streamClient = FakeModelStreamClient()
         val summaryDao = FakeContextSummaryDao()
@@ -370,5 +370,45 @@ class ChatRepositoryImplTest {
         env.sent(first, "更新第一个会话")
         list = env.repo.observeConversations().first()
         assertEquals(listOf(first, second), list.map { it.id })
+    }
+
+    @Test
+    fun `observeConversations exposes latest non-empty message preview`() = runTest {
+        val env = Env()
+        val id = env.repo.createConversation()
+        assertNull(env.repo.observeConversations().first().single().lastMessagePreview)
+
+        val started = env.sent(id, "你好，帮我总结一下")!!
+        assertEquals("你好，帮我总结一下", env.repo.observeConversations().first().single().lastMessagePreview)
+
+        // The empty assistant placeholder never replaces the preview.
+        assertEquals(MessageStatus.GENERATING, env.messageDao.getById(started.assistantMessage.id)!!.status)
+        env.messageDao.updateContentAndStatus(started.assistantMessage.id, "这是回复内容", MessageStatus.COMPLETED, 9_000L)
+        assertEquals("这是回复内容", env.repo.observeConversations().first().single().lastMessagePreview)
+    }
+
+    @Test
+    fun `preview is truncated to two hundred characters and per conversation`() = runTest {
+        val env = Env()
+        val first = env.repo.createConversation()
+        val second = env.repo.createConversation()
+        env.sent(first, "长".repeat(300))
+        env.sent(second, "另一个会话")
+
+        val previews = env.repo.observeConversations().first().associate { it.id to it.lastMessagePreview }
+        assertEquals(200, previews.getValue(first)!!.length)
+        assertEquals("另一个会话", previews.getValue(second))
+    }
+
+    @Test
+    fun `conversation without messages has null preview and single lookups are unchanged`() = runTest {
+        val env = Env()
+        val id = env.repo.createConversation()
+        val listed = env.repo.observeConversations().first().single()
+        assertNull(listed.lastMessagePreview)
+        assertNull(env.repo.getConversation(id)!!.lastMessagePreview)
+        assertNull(env.repo.observeConversation(id).first()!!.lastMessagePreview)
+        assertEquals(id, listed.id)
+        assertEquals("新对话", listed.title)
     }
 }

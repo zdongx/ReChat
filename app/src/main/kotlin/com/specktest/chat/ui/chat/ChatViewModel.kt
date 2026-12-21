@@ -17,6 +17,7 @@ import com.specktest.chat.domain.repository.ChatRepository
 import com.specktest.chat.domain.repository.ManualCompactionOutcome
 import com.specktest.chat.domain.repository.SendMessageOutcome
 import com.specktest.chat.logging.AppLogger
+import com.specktest.chat.ui.chat.history.HistoryFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +67,7 @@ class ChatViewModel(
                         id = conversation.id,
                         title = conversation.title,
                         updatedAt = conversation.updatedAt,
+                        preview = HistoryFormatter.previewText(conversation.lastMessagePreview),
                     )
                 }
                 sync()

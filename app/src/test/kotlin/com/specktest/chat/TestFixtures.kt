@@ -7,6 +7,7 @@ import com.specktest.chat.data.local.MessageDao
 import com.specktest.chat.data.local.TransactionRunner
 import com.specktest.chat.data.local.entities.ContextSummaryEntity
 import com.specktest.chat.data.local.entities.ConversationEntity
+import com.specktest.chat.data.local.entities.ConversationWithPreview
 import com.specktest.chat.data.local.entities.MessageEntity
 import com.specktest.chat.data.prefs.AppPreferences
 import com.specktest.chat.data.remote.ChatMessageDto
@@ -58,7 +59,9 @@ class MainDispatcherRule(
     }
 }
 
-class FakeConversationDao : ConversationDao {
+class FakeConversationDao(
+    private val messages: FakeMessageDao? = null,
+) : ConversationDao {
     private val state = MutableStateFlow<List<ConversationEntity>>(emptyList())
     private var nextId = 1L
 
@@ -66,12 +69,26 @@ class FakeConversationDao : ConversationDao {
         state.value = transform(state.value)
     }
 
-    override fun observeConversations(): Flow<List<ConversationEntity>> =
-        state.map { list ->
+    override fun observeConversationsWithPreview(): Flow<List<ConversationWithPreview>> {
+        val sorted = state.map { list ->
             list.sortedWith(
                 compareByDescending<ConversationEntity> { it.updatedAt }.thenByDescending { it.id },
             )
         }
+        val messageFlow = messages?.observeAll() ?: return sorted.map { list ->
+            list.map { ConversationWithPreview(it, null) }
+        }
+        return kotlinx.coroutines.flow.combine(sorted, messageFlow) { conversations, allMessages ->
+            conversations.map { conversation ->
+                val preview = allMessages
+                    .filter { it.conversationId == conversation.id && it.content.isNotEmpty() }
+                    .maxByOrNull { it.id }
+                    ?.content
+                    ?.take(200)
+                ConversationWithPreview(conversation, preview)
+            }
+        }
+    }
 
     override suspend fun getById(id: Long): ConversationEntity? =
         state.value.firstOrNull { it.id == id }
@@ -167,6 +184,8 @@ class FakeMessageDao : MessageDao {
         }
         return count
     }
+
+    fun observeAll(): Flow<List<MessageEntity>> = state
 
     fun snapshot(): List<MessageEntity> = state.value
 }

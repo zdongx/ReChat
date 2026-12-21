@@ -7,6 +7,7 @@ import com.specktest.chat.data.local.MessageDao
 import com.specktest.chat.data.local.TransactionRunner
 import com.specktest.chat.data.local.entities.ContextSummaryEntity
 import com.specktest.chat.data.local.entities.ConversationEntity
+import com.specktest.chat.data.local.entities.ConversationWithPreview
 import com.specktest.chat.data.local.entities.MessageEntity
 import com.specktest.chat.data.prefs.AppPreferences
 import com.specktest.chat.data.remote.ChatMessageDto
@@ -53,6 +54,10 @@ private fun ConversationEntity.toDomain(): Conversation = Conversation(
     title = title,
     createdAt = createdAt,
     updatedAt = updatedAt,
+)
+
+private fun ConversationWithPreview.toDomain(): Conversation = conversation.toDomain().copy(
+    lastMessagePreview = lastPreview,
 )
 
 private fun MessageEntity.toDomain(): Message = Message(
@@ -108,7 +113,7 @@ class ChatRepositoryImpl(
     private val compactionMutex = Mutex()
 
     override fun observeConversations(): Flow<List<Conversation>> =
-        conversationDao.observeConversations().map { entities -> entities.map { it.toDomain() } }
+        conversationDao.observeConversationsWithPreview().map { rows -> rows.map { it.toDomain() } }
 
     override fun observeConversation(conversationId: Long): Flow<Conversation?> =
         conversationDao.observeById(conversationId).map { it?.toDomain() }

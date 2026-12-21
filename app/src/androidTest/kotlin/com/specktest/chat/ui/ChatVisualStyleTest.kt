@@ -45,6 +45,7 @@ import com.specktest.chat.domain.models.MessageStatus
 import com.specktest.chat.domain.repository.ChatRepository
 import com.specktest.chat.ui.chat.ChatScreen
 import com.specktest.chat.ui.chat.ChatViewModel
+import com.specktest.chat.ui.theme.BrandPalette
 import com.specktest.chat.ui.theme.ChatVisualTokens
 import com.specktest.chat.ui.theme.LocalChatVisualTokens
 import com.specktest.chat.ui.theme.SpeckTestTheme
@@ -432,17 +433,17 @@ class ChatVisualStyleTest {
         waitForText("主题消息")
         composeRule.waitUntil(timeoutMillis = 5_000) { captured.get() != null }
         val lightTokens = captured.get()!!
-        assertEquals(lightColorScheme().primary, lightTokens.userBubbleContainer)
-        assertEquals(lightColorScheme().background, lightTokens.pageBackground)
-        assertEquals(lightColorScheme().surfaceContainerHigh, lightTokens.aiBubbleContainer)
+        assertEquals(BrandPalette.light.brandStart, lightTokens.userBubbleStart)
+        assertEquals(BrandPalette.light.pageBackground, lightTokens.pageBackground)
+        assertEquals(BrandPalette.light.surface, lightTokens.aiBubbleContainer)
 
         composeRule.runOnIdle { isDark.value = true }
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            captured.get()?.userBubbleContainer == darkColorScheme().primary
+            captured.get()?.userBubbleStart == BrandPalette.dark.brandStart
         }
         val darkTokens = captured.get()!!
-        assertEquals(darkColorScheme().background, darkTokens.pageBackground)
-        assertEquals(darkColorScheme().surfaceContainerHigh, darkTokens.aiBubbleContainer)
+        assertEquals(BrandPalette.dark.pageBackground, darkTokens.pageBackground)
+        assertEquals(BrandPalette.dark.surface, darkTokens.aiBubbleContainer)
         assertEquals(darkColorScheme().primary, darkTokens.loadingIndicator)
         assertEquals(lightColorScheme().primary.toArgb() != darkColorScheme().primary.toArgb(), true)
 

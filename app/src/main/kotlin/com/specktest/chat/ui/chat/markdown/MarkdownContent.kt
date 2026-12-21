@@ -11,21 +11,25 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.logging.AndroidAppLogger
 import com.specktest.chat.ui.theme.ChatVisualTokens
@@ -35,6 +39,12 @@ fun shouldRenderAsMarkdown(role: MessageRole): Boolean = role == MessageRole.ASS
 private sealed interface MarkdownContentState {
     data class Blocks(val blocks: List<MarkdownRenderBlock>) : MarkdownContentState
     data object Fallback : MarkdownContentState
+}
+
+@Composable
+private fun bodyStyle(tokens: ChatVisualTokens): TextStyle {
+    val base = MaterialTheme.typography.bodyLarge
+    return base.copy(lineHeight = base.fontSize * tokens.messageLineHeightMultiplier)
 }
 
 @Composable
@@ -61,16 +71,16 @@ fun MarkdownContent(
         MarkdownContentState.Fallback -> Text(
             text = content,
             color = tokens.aiBubbleContent,
-            style = MaterialTheme.typography.bodyLarge,
+            style = bodyStyle(tokens),
             modifier = modifier,
         )
 
         is MarkdownContentState.Blocks -> Column(
             modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            state.blocks.forEach { block ->
-                MarkdownBlockView(block = block, tokens = tokens)
+            state.blocks.forEachIndexed { index, block ->
+                MarkdownBlockView(block = block, tokens = tokens, isFirst = index == 0)
             }
         }
     }
@@ -80,38 +90,36 @@ fun MarkdownContent(
 private fun MarkdownBlockView(
     block: MarkdownRenderBlock,
     tokens: ChatVisualTokens,
+    isFirst: Boolean,
 ) {
     when (block) {
         is MarkdownRenderBlock.Heading -> {
-            val baseStyle = when (block.level) {
+            val style = when (block.level) {
                 1 -> MaterialTheme.typography.headlineSmall
                 2 -> MaterialTheme.typography.titleLarge
                 3 -> MaterialTheme.typography.titleMedium
-                4 -> MaterialTheme.typography.titleSmall
-                5 -> MaterialTheme.typography.titleSmall
+                4, 5 -> MaterialTheme.typography.titleSmall
                 else -> MaterialTheme.typography.bodyLarge
             }
             Text(
                 text = block.text,
-                style = baseStyle.copy(fontWeight = FontWeight.Bold),
+                style = style.copy(fontWeight = FontWeight.Bold),
                 color = tokens.markdownHeadingColor,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 2.dp),
+                    .padding(top = if (isFirst) 0.dp else 12.dp, bottom = 2.dp),
             )
         }
 
         is MarkdownRenderBlock.Paragraph -> Text(
             text = block.text,
-            style = MaterialTheme.typography.bodyLarge,
+            style = bodyStyle(tokens),
             color = tokens.aiBubbleContent,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
 
         is MarkdownRenderBlock.ListBlock -> Column(
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             block.items.forEach { item ->
                 val startPadding = ((item.level - 1).coerceAtLeast(0)) * 16
@@ -121,18 +129,11 @@ private fun MarkdownBlockView(
                         .padding(start = startPadding.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    Text(
-                        text = item.marker,
-                        color = tokens.markdownListMarkerColor,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier
-                            .widthIn(min = 16.dp)
-                            .padding(end = 4.dp),
-                    )
+                    ListMarker(marker = item.marker, tokens = tokens)
                     Text(
                         text = item.text,
                         color = tokens.aiBubbleContent,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = bodyStyle(tokens),
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -143,7 +144,8 @@ private fun MarkdownBlockView(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
-                .padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
+                .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                .background(tokens.quoteBackground),
         ) {
             Box(
                 modifier = Modifier
@@ -152,32 +154,40 @@ private fun MarkdownBlockView(
                     .background(tokens.markdownQuoteBarColor),
             )
             Column(
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                block.blocks.forEach { child ->
-                    MarkdownBlockView(block = child, tokens = tokens)
+                block.blocks.forEachIndexed { index, child ->
+                    MarkdownBlockView(block = child, tokens = tokens, isFirst = index == 0)
                 }
             }
         }
 
-        is MarkdownRenderBlock.CodeBlock -> Surface(
-            color = tokens.markdownCodeBlockBackground,
-            shape = RoundedCornerShape(8.dp),
+        is MarkdownRenderBlock.CodeBlock -> Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 2.dp),
+                .clip(RoundedCornerShape(12.dp))
+                .background(tokens.codeCardBackground),
         ) {
+            if (!block.language.isNullOrBlank()) {
+                Text(
+                    text = block.language,
+                    color = tokens.codeCardLabel,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                )
+            }
             Box(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
-                    .padding(8.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Text(
                     text = block.code,
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.aiBubbleContent,
+                    color = tokens.codeCardText,
                     softWrap = false,
                 )
             }
@@ -187,5 +197,43 @@ private fun MarkdownBlockView(
             color = tokens.markdownDividerColor,
             modifier = Modifier.padding(vertical = 4.dp),
         )
+    }
+}
+
+@Composable
+private fun ListMarker(marker: String, tokens: ChatVisualTokens) {
+    if (marker == "•") {
+        Box(
+            modifier = Modifier
+                .width(18.dp)
+                .height(24.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(tokens.markdownListMarkerColor),
+            )
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .padding(end = 8.dp, top = 2.dp)
+                .widthIn(min = 20.dp)
+                .height(20.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(tokens.brandContainer)
+                .padding(horizontal = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = marker.trimEnd('.', ')'),
+                color = tokens.onBrandContainer,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }

@@ -56,6 +56,7 @@ import com.specktest.chat.ui.chat.ChatScreen
 import com.specktest.chat.ui.chat.ChatViewModel
 import com.specktest.chat.ui.chat.HistoryConversationUiModel
 import com.specktest.chat.ui.chat.HistoryDrawer
+import com.specktest.chat.ui.theme.BrandPalette
 import com.specktest.chat.ui.theme.ChatVisualTokens
 import com.specktest.chat.ui.theme.LocalChatVisualTokens
 import com.specktest.chat.ui.theme.SpeckTestTheme
@@ -477,11 +478,11 @@ class ChatHistoryDrawerTest {
         composeRule.onNodeWithTag("history_button").performClick()
         waitForTag("history_panel")
         composeRule.waitUntil(5_000) { captured.get() != null }
-        assertEquals(lightColorScheme().primary, captured.get()!!.userBubbleContainer)
+        assertEquals(BrandPalette.light.brandStart, captured.get()!!.userBubbleStart)
 
         composeRule.runOnIdle { isDark.value = true }
         composeRule.waitUntil(5_000) {
-            captured.get()?.userBubbleContainer == darkColorScheme().primary
+            captured.get()?.userBubbleStart == BrandPalette.dark.brandStart
         }
         composeRule.onNodeWithTag("history_panel").assertExists()
         composeRule.onNodeWithTag("history_item_$convA").assertExists()

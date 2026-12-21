@@ -394,4 +394,34 @@ class ChatHistoryViewModelTest {
         assertEquals(0, state.context.usagePercent)
         assertFalse(state.context.canCompact)
     }
+
+    @Test
+    fun `history model maps cleaned preview and placeholder`() = runTest {
+        val repo = FakeChatRepository()
+        repo.addConversation(
+            Conversation(1L, "有摘要", 100L, 100L, lastMessagePreview = "## 标题\n**加粗** 内容"),
+        )
+        repo.addConversation(Conversation(2L, "无消息", 200L, 200L, lastMessagePreview = null))
+        val vm = ChatViewModel(repo, NoopLogger)
+
+        val history = vm.uiState.value.historyConversations
+        assertEquals(listOf(2L, 1L), history.map { it.id })
+        assertEquals("暂无消息", history.first { it.id == 2L }.preview)
+        assertEquals("标题 加粗 内容", history.first { it.id == 1L }.preview)
+        assertEquals(listOf("无消息", "有摘要"), history.map { it.title })
+        assertEquals(listOf(200L, 100L), history.map { it.updatedAt })
+    }
+
+    @Test
+    fun `history preview updates when repository emits a changed preview`() = runTest {
+        val repo = FakeChatRepository()
+        repo.addConversation(Conversation(1L, "会话", 100L, 100L, lastMessagePreview = "旧摘要"))
+        val vm = ChatViewModel(repo, NoopLogger)
+        assertEquals("旧摘要", vm.uiState.value.historyConversations.single().preview)
+
+        repo.conversationsFlow.value = listOf(
+            Conversation(1L, "会话", 150L, 100L, lastMessagePreview = "新的摘要"),
+        )
+        assertEquals("新的摘要", vm.uiState.value.historyConversations.single().preview)
+    }
 }
