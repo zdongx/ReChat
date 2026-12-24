@@ -13,5 +13,11 @@ object TokenEstimator {
     fun estimateRequestTokens(
         messages: List<ContextRequestMessage>,
         policy: ContextWindowPolicy,
-    ): Int = policy.requestOverheadTokens + messages.sumOf { estimateMessageTokens(it.content, policy) }
+        extraOverheadTokens: Int = 0,
+    ): Int = policy.requestOverheadTokens + extraOverheadTokens + messages.sumOf { message ->
+        estimateMessageTokens(message.content, policy) +
+            message.toolCalls.orEmpty().sumOf { call ->
+                estimateText(call.name) + estimateText(call.argumentsJson)
+            }
+    }
 }

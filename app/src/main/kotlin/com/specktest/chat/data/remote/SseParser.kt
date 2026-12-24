@@ -7,6 +7,14 @@ import kotlinx.serialization.json.jsonObject
 
 sealed interface SsePayload {
     data class Content(val text: String) : SsePayload
+    data class ToolCallDelta(
+        val index: Int,
+        val id: String?,
+        val name: String?,
+        val argumentsDelta: String?,
+    ) : SsePayload
+
+    data class Finish(val finishReason: String?) : SsePayload
     data object Done : SsePayload
     data object Ignore : SsePayload
     data object Error : SsePayload
@@ -53,11 +61,11 @@ class SseParser {
         if (dataLines.isEmpty()) return emptyList()
         val payload = dataLines.joinToString("\n")
         dataLines.clear()
-        return listOf(decode(payload))
+        return decode(payload)
     }
 
-    internal fun decode(payload: String): SsePayload {
-        if (payload.trim() == "[DONE]") return SsePayload.Done
+    internal fun decode(payload: String): List<SsePayload> {
+        if (payload.trim() == "[DONE]") return listOf(SsePayload.Done)
 
         val element = try {
             json.parseToJsonElement(payload)
@@ -68,7 +76,7 @@ class SseParser {
             ?: throw SseParseException("SSE payload is not a JSON object")
         val errorElement = obj["error"]
         if (errorElement != null && errorElement !is JsonNull) {
-            return SsePayload.Error
+            return listOf(SsePayload.Error)
         }
 
         val chunk = try {
@@ -76,7 +84,28 @@ class SseParser {
         } catch (e: Exception) {
             throw SseParseException("Invalid chat completion chunk", e)
         }
-        val text = chunk.choices.firstOrNull()?.delta?.content
-        return if (text.isNullOrEmpty()) SsePayload.Ignore else SsePayload.Content(text)
+        val choice = chunk.choices.firstOrNull()
+        if (choice == null) return listOf(SsePayload.Ignore)
+
+        val payloads = mutableListOf<SsePayload>()
+        choice.delta?.toolCalls?.forEach { toolCall ->
+            payloads.add(
+                SsePayload.ToolCallDelta(
+                    index = toolCall.index,
+                    id = toolCall.id,
+                    name = toolCall.function?.name,
+                    argumentsDelta = toolCall.function?.arguments,
+                ),
+            )
+        }
+        val text = choice.delta?.content
+        if (!text.isNullOrEmpty()) {
+            payloads.add(SsePayload.Content(text))
+        }
+        val finishReason = choice.finishReason
+        if (finishReason == "tool_calls") {
+            payloads.add(SsePayload.Finish(finishReason))
+        }
+        return payloads.ifEmpty { listOf(SsePayload.Ignore) }
     }
 }

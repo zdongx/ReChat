@@ -12,4 +12,5 @@ sealed interface ChatIntent {
     data class SelectConversation(val conversationId: Long) : ChatIntent
     data object NewConversation : ChatIntent
     data object CompactContext : ChatIntent
+    data class SetWebSearchEnabled(val enabled: Boolean) : ChatIntent
 }

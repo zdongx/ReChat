@@ -82,7 +82,9 @@ fun AssistantMessageCard(
     modifier: Modifier = Modifier,
 ) {
     val visualState = message.visualState()
-    val showCard = visualState != MessageVisualState.SENDING && message.content.isNotEmpty()
+    val showCard = message.content.isNotEmpty() ||
+        message.toolInvocations.isNotEmpty() ||
+        message.taskPlan != null
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -106,18 +108,43 @@ fun AssistantMessageCard(
                         border = BorderStroke(1.dp, tokens.aiCardBorder),
                         shadowElevation = 1.dp,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.Bottom,
+                        Column(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            StreamingAssistantContent(
-                                message = message,
-                                visualState = visualState,
-                                tokens = tokens,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (visualState == MessageVisualState.STREAMING) {
-                                StreamingCursor(tokens = tokens)
+                            val taskPlan = message.taskPlan
+                            if (taskPlan != null) {
+                                TaskPlanCard(
+                                    messageId = message.id,
+                                    plan = taskPlan,
+                                    toolInvocations = message.toolInvocations,
+                                    tokens = tokens,
+                                )
+                            }
+                            if (taskPlan == null && message.toolInvocations.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    message.toolInvocations.forEach { invocation ->
+                                        ToolInvocationCard(
+                                            invocation = invocation,
+                                            tokens = tokens,
+                                        )
+                                    }
+                                }
+                            }
+                            if (message.content.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.Bottom,
+                                ) {
+                                    StreamingAssistantContent(
+                                        message = message,
+                                        visualState = visualState,
+                                        tokens = tokens,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (visualState == MessageVisualState.STREAMING) {
+                                        StreamingCursor(tokens = tokens)
+                                    }
+                                }
                             }
                         }
                     }

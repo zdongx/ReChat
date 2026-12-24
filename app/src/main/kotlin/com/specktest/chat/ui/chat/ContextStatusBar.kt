@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.specktest.chat.ui.theme.ChatVisualTokens
 
@@ -84,6 +85,8 @@ fun ContextStatusBar(
                     text = contextCapsuleLabel(context.status, context.usagePercent),
                     style = MaterialTheme.typography.labelMedium,
                     color = tokens.statusContent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("context_status_text"),

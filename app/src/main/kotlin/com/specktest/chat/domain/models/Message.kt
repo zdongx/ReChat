@@ -8,4 +8,6 @@ data class Message(
     val status: MessageStatus?,
     val createdAt: Long,
     val updatedAt: Long,
+    val toolInvocations: List<ToolInvocation> = emptyList(),
+    val taskPlan: com.specktest.chat.domain.tasks.TaskPlan? = null,
 )

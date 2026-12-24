@@ -13,9 +13,13 @@ import com.specktest.chat.domain.models.DEFAULT_CONVERSATION_TITLE
 import com.specktest.chat.domain.models.Message
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.MessageStatus
+import com.specktest.chat.domain.models.ToolInvocation
 import com.specktest.chat.domain.repository.ChatRepository
+import com.specktest.chat.domain.tasks.TaskPlan
+import com.specktest.chat.domain.tasks.TaskStep
 import com.specktest.chat.domain.repository.ManualCompactionOutcome
 import com.specktest.chat.domain.repository.SendMessageOutcome
+import com.specktest.chat.domain.tools.ToolResultFormatter
 import com.specktest.chat.logging.AppLogger
 import com.specktest.chat.ui.chat.history.HistoryFormatter
 import kotlinx.coroutines.CancellationException
@@ -65,9 +69,18 @@ class ChatViewModel(
     private var inputError: String? = null
     private var contextNotice: String? = null
     private var contextTooLongMessageId: Long? = null
+    private var webSearchEnabled: Boolean = false
     private val conversationMutex = Mutex()
 
     init {
+        viewModelScope.launch {
+            repository.observeWebSearchEnabled().collect { enabled ->
+                if (webSearchEnabled != enabled) {
+                    webSearchEnabled = enabled
+                    sync()
+                }
+            }
+        }
         historyCollectJob = viewModelScope.launch {
             repository.observeConversations().collect { conversations ->
                 historyList = conversations.map { conversation ->
@@ -96,6 +109,16 @@ class ChatViewModel(
             is ChatIntent.SelectConversation -> selectConversation(intent.conversationId)
             ChatIntent.NewConversation -> newConversation()
             ChatIntent.CompactContext -> compactContext()
+            is ChatIntent.SetWebSearchEnabled -> setWebSearchEnabled(intent.enabled)
+        }
+    }
+
+    private fun setWebSearchEnabled(enabled: Boolean) {
+        if (webSearchEnabled == enabled) return
+        webSearchEnabled = enabled
+        sync()
+        viewModelScope.launch {
+            runCatching { repository.setWebSearchEnabled(enabled) }
         }
     }
 
@@ -366,13 +389,17 @@ class ChatViewModel(
             } else {
                 null
             }
+            val toolInvocations = message.toolInvocations.map { it.toUiModel() }
+            val taskPlan = message.taskPlan?.toUiModel()
             val previous = previousById[message.id]
             if (previous != null &&
                 previous.role == message.role &&
                 previous.content == content &&
                 previous.status == message.status &&
                 previous.canRetry == canRetry &&
-                previous.errorMessage == errorMessage
+                previous.errorMessage == errorMessage &&
+                previous.toolInvocations == toolInvocations &&
+                previous.taskPlan == taskPlan
             ) {
                 previous
             } else {
@@ -383,6 +410,8 @@ class ChatViewModel(
                     status = message.status,
                     canRetry = canRetry,
                     errorMessage = errorMessage,
+                    toolInvocations = toolInvocations,
+                    taskPlan = taskPlan,
                 )
             }
         }
@@ -407,8 +436,46 @@ class ChatViewModel(
             ),
             inputError = inputError,
             contextNotice = contextNotice,
+            webSearchEnabled = webSearchEnabled,
         )
     }
+
+    private fun TaskPlan.toUiModel(): TaskPlanUiModel = TaskPlanUiModel(
+        planId = id,
+        goal = goal?.takeIf { it.isNotBlank() },
+        status = status,
+        replanCount = replanCount,
+        steps = steps.sortedBy { it.stepOrder }.map { it.toUiModel() },
+    )
+
+    private fun TaskStep.toUiModel(): TaskStepUiModel = TaskStepUiModel(
+        taskKey = taskKey,
+        title = title,
+        toolName = toolName,
+        displayToolName = toolDisplayName(toolName),
+        status = status,
+        dependsOn = dependsOn,
+        resultSummary = resultSummary?.takeIf { it.isNotBlank() },
+        errorMessage = errorMessage?.takeIf { it.isNotBlank() },
+        parallelizable = parallelizable,
+        stepOrder = stepOrder,
+        toolInvocationId = toolInvocationId,
+    )
+
+    private fun ToolInvocation.toUiModel(): ToolInvocationUiModel = ToolInvocationUiModel(
+        id = id,
+        callId = callId,
+        toolName = toolName,
+        displayName = toolDisplayName(toolName),
+        status = status,
+        argumentsSummary = toolArgumentSummary(toolName, argumentsJson),
+        resultSummary = resultSummary?.takeIf { it.isNotBlank() },
+        sources = sources,
+        errorMessage = errorMessage,
+        truncated = resultContent?.endsWith(ToolResultFormatter.TRUNCATED_SUFFIX) == true,
+        stepIndex = stepIndex,
+        callOrder = callOrder,
+    )
 
     private fun send() {
         if (generating || compacting) return
@@ -484,6 +551,8 @@ class ChatViewModel(
                             compacting = true
                             sync()
                         }
+
+                        is StreamEvent.ToolCallDelta, is StreamEvent.ToolCallsReady -> Unit
 
                         is StreamEvent.Delta -> {
                             compacting = false
@@ -685,7 +754,12 @@ class ChatViewModel(
         contextTooLongMessageId = null
         messagesSnapshot = messagesSnapshot.map { message ->
             if (message.id == messageId) {
-                message.copy(content = "", status = MessageStatus.GENERATING)
+                message.copy(
+                    content = "",
+                    status = MessageStatus.GENERATING,
+                    toolInvocations = emptyList(),
+                    taskPlan = null,
+                )
             } else {
                 message
             }
@@ -760,6 +834,8 @@ class ChatViewModel(
         StreamFailure.Timeout -> "Timeout"
         StreamFailure.StreamError -> "StreamError"
         StreamFailure.ContextTooLong -> "ContextTooLong"
+        StreamFailure.ToolUnsupported -> "ToolUnsupported"
+        StreamFailure.ToolStepLimit -> "ToolStepLimit"
         is StreamFailure.HttpError -> "HttpError"
     }
 

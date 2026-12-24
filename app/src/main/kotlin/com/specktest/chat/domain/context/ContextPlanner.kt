@@ -2,10 +2,16 @@ package com.specktest.chat.domain.context
 
 import com.specktest.chat.domain.models.ContextSummary
 import com.specktest.chat.domain.models.Message
+import com.specktest.chat.domain.models.MessageStatus
+import com.specktest.chat.domain.models.ToolInvocationStatus
+import com.specktest.chat.domain.tools.ToolCall
+import com.specktest.chat.domain.tools.ToolResultFormatter
 
 data class ContextRequestMessage(
     val role: String,
     val content: String,
+    val toolCalls: List<ToolCall>? = null,
+    val toolCallId: String? = null,
 )
 
 sealed interface ContextPlan {
@@ -43,7 +49,11 @@ object ContextPlanner {
         summary?.takeIf { it.content.isNotBlank() }
 
     fun usableMessages(messages: List<Message>): List<Message> =
-        messages.filter { it.content.isNotBlank() }.sortedBy { it.id }
+        messages.filter {
+            it.content.isNotBlank() ||
+                it.toolInvocations.isNotEmpty() ||
+                it.taskPlan?.steps?.isNotEmpty() == true
+        }.sortedBy { it.id }
 
     fun afterCoverageMessages(
         messages: List<Message>,
@@ -62,23 +72,124 @@ object ContextPlanner {
             add(ContextRequestMessage(role = "system", content = "$SUMMARY_PREFIX$summaryContent"))
         }
         messages.forEach { message ->
-            add(ContextRequestMessage(role = message.role.wireValue, content = message.content))
+            val toolInvocations = message.toolInvocations
+                .sortedWith(compareBy({ it.stepIndex }, { it.callOrder }, { it.id }))
+            val isCompletedAssistant =
+                message.role == com.specktest.chat.domain.models.MessageRole.ASSISTANT &&
+                    message.status == MessageStatus.COMPLETED
+            val expandTools = isCompletedAssistant &&
+                toolInvocations.isNotEmpty() &&
+                toolInvocations.all {
+                    it.status == ToolInvocationStatus.SUCCESS || it.status == ToolInvocationStatus.FAILED
+                }
+            if (expandTools) {
+                add(
+                    ContextRequestMessage(
+                        role = "assistant",
+                        content = "",
+                        toolCalls = toolInvocations.map { invocation ->
+                            ToolCall(
+                                id = invocation.callId,
+                                name = invocation.toolName,
+                                argumentsJson = invocation.argumentsJson,
+                            )
+                        },
+                    ),
+                )
+                toolInvocations.forEach { invocation ->
+                    val resultText = when (invocation.status) {
+                        ToolInvocationStatus.SUCCESS -> invocation.resultContent.orEmpty()
+                        ToolInvocationStatus.FAILED -> "工具执行失败：${invocation.errorMessage ?: invocation.resultContent.orEmpty()}"
+                        else -> ""
+                    }
+                    add(
+                        ContextRequestMessage(
+                            role = "tool",
+                            content = ToolResultFormatter.wrapForModel(resultText),
+                            toolCallId = invocation.callId,
+                        ),
+                    )
+                }
+                val linkedIds = toolInvocations.map { it.id }.toSet()
+                addUnlinkedTaskSteps(taskPlan = message.taskPlan, linkedInvocationIds = linkedIds, add = ::add)
+                if (message.content.isNotBlank()) {
+                    add(ContextRequestMessage(role = message.role.wireValue, content = message.content))
+                }
+            } else {
+                val hasTaskSteps = message.taskPlan?.steps?.isNotEmpty() == true
+                if (isCompletedAssistant) {
+                    val linkedIds = toolInvocations.map { it.id }.toSet()
+                    addUnlinkedTaskSteps(taskPlan = message.taskPlan, linkedInvocationIds = linkedIds, add = ::add)
+                }
+                if (message.content.isNotBlank() || !(isCompletedAssistant && hasTaskSteps)) {
+                    add(ContextRequestMessage(role = message.role.wireValue, content = message.content))
+                }
+            }
+        }
+    }
+
+    private fun addUnlinkedTaskSteps(
+        taskPlan: com.specktest.chat.domain.tasks.TaskPlan?,
+        linkedInvocationIds: Set<Long>,
+        add: (ContextRequestMessage) -> Unit,
+    ) {
+        val plan = taskPlan ?: return
+        val steps = plan.steps
+            .sortedBy { it.stepOrder }
+            .filter { step ->
+                (step.status == com.specktest.chat.domain.tasks.TaskStatus.SUCCESS ||
+                    step.status == com.specktest.chat.domain.tasks.TaskStatus.FAILED) &&
+                    (step.toolInvocationId == null || step.toolInvocationId !in linkedInvocationIds)
+            }
+        if (steps.isEmpty()) return
+        add(
+            ContextRequestMessage(
+                role = "assistant",
+                content = "",
+                toolCalls = steps.map { step ->
+                    ToolCall(
+                        id = "task_${plan.id}_${step.taskKey}",
+                        name = step.toolName,
+                        argumentsJson = step.resolvedArgumentsJson ?: step.argumentsTemplateJson,
+                    )
+                },
+            ),
+        )
+        steps.forEach { step ->
+            val text = if (step.status == com.specktest.chat.domain.tasks.TaskStatus.SUCCESS) {
+                step.resultContent.orEmpty()
+            } else {
+                "任务执行失败：${step.errorMessage ?: step.resultContent.orEmpty()}"
+            }
+            add(
+                ContextRequestMessage(
+                    role = "tool",
+                    content = ToolResultFormatter.wrapForModel(text),
+                    toolCallId = "task_${plan.id}_${step.taskKey}",
+                ),
+            )
         }
     }
 
     fun estimateRequestTokens(
         messages: List<ContextRequestMessage>,
         policy: ContextWindowPolicy,
-    ): Int = TokenEstimator.estimateRequestTokens(messages, policy)
+        extraOverheadTokens: Int = 0,
+    ): Int = TokenEstimator.estimateRequestTokens(messages, policy, extraOverheadTokens)
 
     fun estimateBaselineTokens(
         messages: List<Message>,
         summary: ContextSummary?,
         policy: ContextWindowPolicy,
+        extraOverheadTokens: Int = 0,
     ): Int {
         val effective = effectiveSummary(summary)
         val source = afterCoverageMessages(messages, effective)
-        return estimateRequestTokens(requestMessages(effective?.content, source), policy)
+        return estimateRequestTokens(
+            requestMessages(effective?.content, source),
+            policy,
+            extraOverheadTokens,
+        )
     }
 
     fun isMessageTooLong(text: String, policy: ContextWindowPolicy): Boolean =
@@ -90,6 +201,7 @@ object ContextPlanner {
         messages: List<Message>,
         summary: ContextSummary?,
         policy: ContextWindowPolicy,
+        extraOverheadTokens: Int = 0,
     ): ContextPlan {
         val effective = effectiveSummary(summary)
         val source = afterCoverageMessages(messages, effective)
@@ -97,7 +209,7 @@ object ContextPlanner {
             return ContextPlan.TooLongForWindow
         }
         val baselineMessages = requestMessages(effective?.content, source)
-        val baselineEstimate = estimateRequestTokens(baselineMessages, policy)
+        val baselineEstimate = estimateRequestTokens(baselineMessages, policy, extraOverheadTokens)
         if (baselineEstimate <= policy.trigger) {
             return if (baselineEstimate <= policy.hardLimit) {
                 ContextPlan.NoCompaction(baselineMessages, baselineEstimate, 0)
@@ -106,7 +218,7 @@ object ContextPlanner {
             }
         }
 
-        val retained = selectRetainedTail(source, effective, policy)
+        val retained = selectRetainedTail(source, effective, policy, extraOverheadTokens)
         val retainedIds = retained.map { it.id }.toSet()
         val eligible = source.filter { message ->
             message.id !in retainedIds && (retained.isEmpty() || message.id < retained.first().id)
@@ -120,6 +232,7 @@ object ContextPlanner {
             retainedMessages = source,
             policy = policy,
             targetLimit = policy.hardLimit,
+            extraOverheadTokens = extraOverheadTokens,
         ) ?: return ContextPlan.TooLongForWindow
         return ContextPlan.NoCompaction(
             requestMessages = fallback.messages,
@@ -162,16 +275,21 @@ object ContextPlanner {
         retainedMessages: List<Message>,
         policy: ContextWindowPolicy,
         targetLimit: Int,
+        extraOverheadTokens: Int = 0,
     ): AssembledRequest? {
         var retained = retainedMessages
-            .filter { it.content.isNotBlank() }
+            .filter {
+                it.content.isNotBlank() ||
+                    it.toolInvocations.isNotEmpty() ||
+                    it.taskPlan?.steps?.isNotEmpty() == true
+            }
             .sortedBy { it.id }
         var summary = summaryContent?.takeIf { it.isNotBlank() }
         var trims = 0
 
         while (true) {
             val messages = requestMessages(summary, retained)
-            val estimate = estimateRequestTokens(messages, policy)
+            val estimate = estimateRequestTokens(messages, policy, extraOverheadTokens)
             if (estimate <= targetLimit) {
                 return if (estimate <= policy.hardLimit) {
                     AssembledRequest(messages, estimate, trims)
@@ -188,6 +306,7 @@ object ContextPlanner {
                 val retainedOnlyEstimate = estimateRequestTokens(
                     requestMessages(null, retained),
                     policy,
+                    extraOverheadTokens,
                 )
                 val allowedSummaryTokens = targetLimit - retainedOnlyEstimate -
                     policy.messageOverheadTokens - TokenEstimator.estimateText(SUMMARY_PREFIX)
@@ -251,6 +370,7 @@ object ContextPlanner {
         source: List<Message>,
         summary: ContextSummary?,
         policy: ContextWindowPolicy,
+        extraOverheadTokens: Int,
     ): List<Message> {
         if (source.isEmpty()) return emptyList()
         val selectedNewestFirst = mutableListOf(source.last())
@@ -260,6 +380,7 @@ object ContextPlanner {
             val trialWithSummaryEstimate = estimateRequestTokens(
                 requestMessages(summary?.content, trialChronological),
                 policy,
+                extraOverheadTokens,
             )
             if (selectedNewestFirst.size < policy.minRetainedMessages) {
                 if (trialWithSummaryEstimate <= policy.hardLimit) {
@@ -268,8 +389,11 @@ object ContextPlanner {
                     break
                 }
             } else {
-                val messagesOnlyEstimate = policy.requestOverheadTokens +
-                    trialChronological.sumOf { TokenEstimator.estimateMessageTokens(it.content, policy) }
+                val messagesOnlyEstimate = estimateRequestTokens(
+                    requestMessages(null, trialChronological),
+                    policy,
+                    0,
+                ) - policy.requestOverheadTokens
                 if (messagesOnlyEstimate <= policy.recentBudget &&
                     trialWithSummaryEstimate <= policy.trigger
                 ) {

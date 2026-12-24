@@ -25,6 +25,8 @@ data class BrandColors(
     val codeLabel: Color,
     val stop: Color,
     val error: Color,
+    val success: Color,
+    val successContainer: Color,
     val scrim: Color,
 )
 
@@ -50,6 +52,8 @@ object BrandPalette {
         codeLabel = Color(0xFF8B97AD),
         stop = Color(0xFFE5484D),
         error = Color(0xFFB3261E),
+        success = Color(0xFF177A4C),
+        successContainer = Color(0xFFE9F8F0),
         scrim = Color(0x610F172A),
     )
 
@@ -74,6 +78,8 @@ object BrandPalette {
         codeLabel = Color(0xFF8B97AD),
         stop = Color(0xFFE5484D),
         error = Color(0xFFFF8A8E),
+        success = Color(0xFF7AD6A7),
+        successContainer = Color(0xFF153326),
         scrim = Color(0x8C000000),
     )
 

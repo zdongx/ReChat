@@ -10,3 +10,9 @@ MODEL_API_KEY=<your-openrouter-api-key>
 # Optional context window size in tokens for context compaction (default 32768 when empty/invalid).
 # Set a small value such as 1024 to quickly trigger and validate context compaction locally.
 # MODEL_CONTEXT_WINDOW=1024
+
+# Optional web search configuration for the web_search tool (used only when the web search toggle is on).
+# Key is local only; never commit it. Default URL is https://api.tavily.com/ when empty.
+# SEARCH_API_BASE_URL=https://api.tavily.com/
+# SEARCH_API_KEY=<your-search-api-key>
+# Alternatively: TAVILY_API_KEY=<your-tavily-api-key>

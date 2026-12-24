@@ -73,6 +73,8 @@ class ThemeTokensTest {
         assertNotEquals(light.markdownHeadingColor, dark.markdownHeadingColor)
         assertNotEquals(light.markdownLinkColor, dark.markdownLinkColor)
         assertNotEquals(light.drawerScrim, dark.drawerScrim)
+        assertNotEquals(light.successContent, dark.successContent)
+        assertNotEquals(light.successContainer, dark.successContainer)
     }
 
     @Test
@@ -91,6 +93,14 @@ class ThemeTokensTest {
         ).forEach { (name, color) ->
             assertTrue("$name must be blue-dominant", color.blue > color.red && color.blue > color.green)
         }
+    }
+
+    @Test
+    fun successStatusTokensMeetContrastAndDifferBetweenThemes() {
+        assertTrue(contrastRatio(light.successContent, light.successContainer) >= 4.5)
+        assertTrue(contrastRatio(dark.successContent, dark.successContainer) >= 4.5)
+        assertNotEquals(light.successContent, light.successContainer)
+        assertNotEquals(dark.successContent, dark.successContainer)
     }
 
     @Test
@@ -149,6 +159,8 @@ class ThemeTokensTest {
         assertEquals(colors.subText, tokens.statusContent)
         assertEquals(colors.error, tokens.errorContent)
         assertEquals(colors.error, tokens.errorActionContent)
+        assertEquals(colors.success, tokens.successContent)
+        assertEquals(colors.successContainer, tokens.successContainer)
         assertEquals(colors.subText, tokens.emptyStateContent)
         assertEquals(colors.stop, tokens.stop)
         assertEquals(colors.surface, tokens.inputContainer)
@@ -180,6 +192,7 @@ class ThemeTokensTest {
         text(theme, "statusContent/surface", tokens.statusContent, tokens.surface)
         text(theme, "errorContent/pageBackground", tokens.errorContent, tokens.pageBackground)
         text(theme, "errorContent/surface", tokens.errorContent, tokens.surface)
+        text(theme, "successContent/successContainer", tokens.successContent, tokens.successContainer)
         text(theme, "emptyStateContent/pageBackground", tokens.emptyStateContent, tokens.pageBackground)
         text(theme, "onBrandContainer/brandContainer", tokens.onBrandContainer, tokens.brandContainer)
         text(theme, "markdownHeadingColor/aiBubbleContainer", tokens.markdownHeadingColor, tokens.aiBubbleContainer)

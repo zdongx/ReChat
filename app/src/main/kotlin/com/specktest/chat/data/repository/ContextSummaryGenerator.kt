@@ -125,7 +125,23 @@ class ContextSummaryGenerator(
 
     private fun formatTranscriptLine(message: Message): String {
         val label = if (message.role == MessageRole.USER) "用户" else "AI"
-        return "$label: ${message.content}"
+        val toolNote = if (message.toolInvocations.isNotEmpty()) {
+            " [工具: " + message.toolInvocations
+                .sortedWith(compareBy({ it.stepIndex }, { it.callOrder }, { it.id }))
+                .joinToString("; ") { invocation ->
+                    val summary = invocation.resultSummary ?: invocation.errorMessage ?: ""
+                    "${invocation.toolName}(${invocation.status.name}${if (summary.isNotBlank()) ": $summary" else ""})"
+                } + "]"
+        } else {
+            ""
+        }
+        val taskNote = message.taskPlan?.steps?.takeIf { it.isNotEmpty() }?.let { steps ->
+            " [任务: " + steps.sortedBy { it.stepOrder }.joinToString("; ") { step ->
+                val summary = step.resultSummary ?: step.errorMessage ?: ""
+                "${step.title}(${step.status.name}${if (summary.isNotBlank()) ": $summary" else ""})"
+            } + "]"
+        }.orEmpty()
+        return "$label$toolNote$taskNote: ${message.content}"
     }
 
     private fun buildUserContent(prefix: String, lines: List<String>): String =

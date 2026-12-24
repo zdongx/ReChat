@@ -90,4 +90,54 @@ class AppLoggerTest {
         assertFalse(formatted.contains("提示词"))
         assertFalse(formatted.contains("sk-secret"))
     }
+
+    @Test
+    fun `tool metadata fields are allowed while tool content stays dropped`() {
+        val formatted = RedactingLogger.format(
+            name = "tool_call_finished",
+            fields = mapOf(
+                "toolName" to "web_search",
+                "status" to "SUCCESS",
+                "durationMs" to 120,
+                "stepCount" to 2,
+                "errorType" to "ToolFailure",
+                "argumentsJson" to "{\"query\":\"秘密查询\"}",
+                "resultContent" to "搜索结果正文",
+                "sources" to "来源列表",
+            ),
+        )
+        assertTrue(formatted.contains("toolName=web_search"))
+        assertTrue(formatted.contains("status=SUCCESS"))
+        assertTrue(formatted.contains("durationMs=120"))
+        assertTrue(formatted.contains("stepCount=2"))
+        assertTrue(formatted.contains("errorType=ToolFailure"))
+        assertFalse(formatted.contains("秘密查询"))
+        assertFalse(formatted.contains("搜索结果正文"))
+        assertFalse(formatted.contains("来源列表"))
+    }
+
+
+    @Test
+    fun `task metadata keys planId and taskId are allowed while plan content is dropped`() {
+        val formatted = RedactingLogger.format(
+            name = "task_finished",
+            fields = mapOf(
+                "planId" to 12L,
+                "taskId" to "t1",
+                "status" to "SUCCESS",
+                "durationMs" to 30,
+                "stepCount" to 2,
+                "goal" to "用户计划目标原文",
+                "arguments" to "{\"secret\":true}",
+                "resultContent" to "任务结果正文",
+                "toolName" to "calculator",
+            ),
+        )
+        assertTrue(formatted.contains("planId=12"))
+        assertTrue(formatted.contains("taskId=t1"))
+        assertTrue(formatted.contains("status=SUCCESS"))
+        assertFalse(formatted.contains("用户计划目标原文"))
+        assertFalse(formatted.contains("secret"))
+        assertFalse(formatted.contains("任务结果正文"))
+    }
 }

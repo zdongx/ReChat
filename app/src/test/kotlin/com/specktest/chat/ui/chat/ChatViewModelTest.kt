@@ -11,8 +11,14 @@ import com.specktest.chat.domain.models.Message
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.ContextUsage
 import com.specktest.chat.domain.models.MessageStatus
+import com.specktest.chat.domain.models.ToolInvocation
+import com.specktest.chat.domain.models.ToolInvocationStatus
 import com.specktest.chat.domain.repository.ManualCompactionOutcome
 import com.specktest.chat.domain.repository.SendMessageOutcome
+import com.specktest.chat.domain.tasks.TaskPlan
+import com.specktest.chat.domain.tasks.TaskPlanStatus
+import com.specktest.chat.domain.tasks.TaskStatus
+import com.specktest.chat.domain.tools.SearchSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flowOf
@@ -716,5 +722,124 @@ class ChatViewModelTest {
             advanceTimeBy(500)
             runCurrent()
             assertEquals(1, logger.events.count { it.name == "stream_render_summary" })
+        }
+
+    @Test
+    fun `web search toggle defaults off persists and observes repository changes`() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repo = FakeChatRepository()
+            val vm = loadedViewModel(repo)
+            assertFalse(vm.uiState.value.webSearchEnabled)
+
+            vm.onIntent(ChatIntent.SetWebSearchEnabled(true))
+            assertTrue(vm.uiState.value.webSearchEnabled)
+            assertTrue(repo.webSearchEnabledFlow.value)
+
+            repo.webSearchEnabledFlow.value = false
+            runCurrent()
+            assertFalse(vm.uiState.value.webSearchEnabled)
+            vm.onIntent(ChatIntent.SetWebSearchEnabled(false))
+            assertFalse(repo.webSearchEnabledFlow.value)
+        }
+
+    @Test
+    fun `tool invocations map to ui models with display names statuses and sources`() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repo = FakeChatRepository()
+            repo.addConversation(Conversation(1L, "工具会话", 1L, 1L))
+            repo.setMessages(
+                1L,
+                listOf(
+                    Message(1L, 1L, MessageRole.USER, "查天气", null, 1L, 1L),
+                    Message(
+                        id = 2L,
+                        conversationId = 1L,
+                        role = MessageRole.ASSISTANT,
+                        content = "今天晴",
+                        status = MessageStatus.COMPLETED,
+                        createdAt = 1L,
+                        updatedAt = 1L,
+                        toolInvocations = listOf(
+                            ToolInvocation(
+                                id = 5L,
+                                conversationId = 1L,
+                                messageId = 2L,
+                                callId = "call_1",
+                                toolName = "web_search",
+                                argumentsJson = "{\"query\":\"南京天气\"}",
+                                status = ToolInvocationStatus.SUCCESS,
+                                resultContent = "结果",
+                                resultSummary = "找到 1 条结果",
+                                sources = listOf(SearchSource("天气", "https://e.com", "晴")),
+                                stepIndex = 0,
+                                callOrder = 0,
+                                createdAt = 1L,
+                                updatedAt = 1L,
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val vm = ChatViewModel(repo, NoopLogger)
+            vm.onIntent(ChatIntent.Load(1L))
+            runCurrent()
+
+            val invocations = vm.uiState.value.messages.last().toolInvocations
+            assertEquals(1, invocations.size)
+            val ui = invocations.single()
+            assertEquals("web_search", ui.toolName)
+            assertEquals("网页搜索", ui.displayName)
+            assertEquals(ToolInvocationStatus.SUCCESS, ui.status)
+            assertEquals("搜索：南京天气", ui.argumentsSummary)
+            assertEquals("找到 1 条结果", ui.resultSummary)
+            assertEquals("https://e.com", ui.sources.single().url)
+        }
+
+
+    @Test
+    fun `task plan step maps toolInvocationId for tool merge`() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repo = FakeChatRepository()
+            repo.addConversation(Conversation(1L, "任务会话", 1L, 1L))
+            val plan = TaskPlan(
+                id = 7L,
+                conversationId = 1L,
+                messageId = 2L,
+                goal = "目标",
+                status = TaskPlanStatus.COMPLETED,
+                replanCount = 0,
+                createdAt = 1L,
+                updatedAt = 1L,
+                steps = listOf(
+                    com.specktest.chat.domain.tasks.TaskStep(
+                        id = 1L,
+                        planId = 7L,
+                        conversationId = 1L,
+                        messageId = 2L,
+                        taskKey = "t1",
+                        title = "任务标题",
+                        toolName = "web_search",
+                        argumentsTemplateJson = "{}",
+                        dependsOn = emptyList(),
+                        status = TaskStatus.SUCCESS,
+                        resultSummary = "找到 1 条结果",
+                        toolInvocationId = 5L,
+                        stepOrder = 0,
+                    ),
+                ),
+            )
+            repo.setMessages(
+                1L,
+                listOf(
+                    Message(1L, 1L, MessageRole.USER, "问题", null, 1L, 1L),
+                    Message(2L, 1L, MessageRole.ASSISTANT, "回答", MessageStatus.COMPLETED, 1L, 1L, taskPlan = plan),
+                ),
+            )
+            val vm = ChatViewModel(repo, NoopLogger)
+            vm.onIntent(ChatIntent.Load(1L))
+            runCurrent()
+
+            val step = vm.uiState.value.messages.last().taskPlan!!.steps.single()
+            assertEquals(5L, step.toolInvocationId)
         }
 }

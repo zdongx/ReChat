@@ -45,6 +45,12 @@ android {
         buildConfigField("String", "MODEL_NAME", buildConfigString(configValue("MODEL_NAME")))
         buildConfigField("String", "MODEL_API_KEY", buildConfigString(configValue("MODEL_API_KEY", "OPENROUTER_API_KEY")))
         buildConfigField("String", "MODEL_CONTEXT_WINDOW", buildConfigString(configValue("MODEL_CONTEXT_WINDOW", "MODEL_CONTEXT_WINDOW")))
+        val searchApiKey = localProperty("SEARCH_API_KEY")
+            .ifBlank { localProperty("TAVILY_API_KEY") }
+            .ifBlank { System.getenv("SEARCH_API_KEY")?.trim() ?: "" }
+            .ifBlank { System.getenv("TAVILY_API_KEY")?.trim() ?: "" }
+        buildConfigField("String", "SEARCH_API_BASE_URL", buildConfigString(configValue("SEARCH_API_BASE_URL", "SEARCH_API_BASE_URL")))
+        buildConfigField("String", "SEARCH_API_KEY", buildConfigString(searchApiKey))
     }
 
     buildTypes {

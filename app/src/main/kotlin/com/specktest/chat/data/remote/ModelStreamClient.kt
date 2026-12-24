@@ -3,6 +3,7 @@ package com.specktest.chat.data.remote
 import com.specktest.chat.config.ModelConfig
 import com.specktest.chat.domain.StreamEvent
 import com.specktest.chat.domain.StreamFailure
+import com.specktest.chat.domain.tools.ToolCallAccumulator
 import com.specktest.chat.logging.AndroidAppLogger
 import com.specktest.chat.logging.AppLogger
 import kotlinx.coroutines.CancellationException
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
@@ -26,6 +28,13 @@ import java.net.SocketTimeoutException
 
 interface ModelStreamClient {
     fun stream(config: ModelConfig, messages: List<ChatMessageDto>): Flow<StreamEvent>
+
+    fun stream(
+        config: ModelConfig,
+        messages: List<ChatMessageDto>,
+        tools: List<ToolDefinitionDto>?,
+        toolChoice: kotlinx.serialization.json.JsonElement? = JsonPrimitive("auto"),
+    ): Flow<StreamEvent> = stream(config, messages)
 }
 
 class OpenAiCompatModelStreamClient(
@@ -37,18 +46,34 @@ class OpenAiCompatModelStreamClient(
         ignoreUnknownKeys = true
         isLenient = true
         encodeDefaults = true
+        explicitNulls = false
     }
 
-    override fun stream(config: ModelConfig, messages: List<ChatMessageDto>): Flow<StreamEvent> = callbackFlow {
+    override fun stream(config: ModelConfig, messages: List<ChatMessageDto>): Flow<StreamEvent> =
+        stream(config, messages, tools = null, toolChoice = null)
+
+    override fun stream(
+        config: ModelConfig,
+        messages: List<ChatMessageDto>,
+        tools: List<ToolDefinitionDto>?,
+        toolChoice: kotlinx.serialization.json.JsonElement?,
+    ): Flow<StreamEvent> = callbackFlow {
         if (!config.isComplete) {
             trySend(StreamEvent.Failed(StreamFailure.MissingConfig))
             close()
             return@callbackFlow
         }
 
+        val activeTools = tools?.takeIf { it.isNotEmpty() }
         val requestJson = json.encodeToString(
             ChatCompletionRequest.serializer(),
-            ChatCompletionRequest(model = config.modelName, messages = messages, stream = true),
+            ChatCompletionRequest(
+                model = config.modelName,
+                messages = messages,
+                stream = true,
+                tools = activeTools,
+                toolChoice = if (activeTools != null) toolChoice ?: JsonPrimitive("auto") else null,
+            ),
         )
         val requestBody = requestJson.toRequestBody("application/json; charset=utf-8".toMediaType())
         val call = api.streamChat(
@@ -69,7 +94,12 @@ class OpenAiCompatModelStreamClient(
                     val code = response.code()
                     runCatching { response.errorBody()?.close() }
                     logger.error("model_stream_http_error", fields = mapOf("code" to code))
-                    trySend(StreamEvent.Failed(StreamFailure.HttpError(code)))
+                    val failure = if (activeTools != null && code in setOf(400, 404, 422)) {
+                        StreamFailure.ToolUnsupported
+                    } else {
+                        StreamFailure.HttpError(code)
+                    }
+                    trySend(StreamEvent.Failed(failure))
                     close()
                     return@launch
                 }
@@ -83,8 +113,10 @@ class OpenAiCompatModelStreamClient(
 
                 val source = body.source()
                 val parser = SseParser()
+                val toolAccumulator = ToolCallAccumulator()
                 var completed = false
                 var protocolError = false
+                var finishReason: String? = null
 
                 while (isActive && !call.isCanceled()) {
                     val line = source.readUtf8Line() ?: break
@@ -97,6 +129,26 @@ class OpenAiCompatModelStreamClient(
                                 }
                             }
 
+                            is SsePayload.ToolCallDelta -> {
+                                toolAccumulator.onDelta(
+                                    index = payload.index,
+                                    id = payload.id,
+                                    name = payload.name,
+                                    argumentsDelta = payload.argumentsDelta,
+                                )
+                                if (isActive && !call.isCanceled()) {
+                                    trySend(
+                                        StreamEvent.ToolCallDelta(
+                                            index = payload.index,
+                                            id = payload.id,
+                                            name = payload.name,
+                                            argumentsDelta = payload.argumentsDelta,
+                                        ),
+                                    )
+                                }
+                            }
+
+                            is SsePayload.Finish -> finishReason = payload.finishReason
                             SsePayload.Done -> completed = true
                             SsePayload.Error -> {
                                 protocolError = true
@@ -115,7 +167,21 @@ class OpenAiCompatModelStreamClient(
                 }
                 when {
                     protocolError -> Unit
-                    completed -> trySend(StreamEvent.Completed)
+                    completed -> {
+                        val toolCalls = toolAccumulator.finish()
+                        when {
+                            finishReason == "tool_calls" && toolCalls.isEmpty() -> {
+                                trySend(StreamEvent.Failed(StreamFailure.StreamError))
+                            }
+
+                            finishReason == "tool_calls" || toolCalls.isNotEmpty() -> {
+                                trySend(StreamEvent.ToolCallsReady(toolCalls))
+                            }
+
+                            else -> trySend(StreamEvent.Completed)
+                        }
+                    }
+
                     else -> {
                         logger.error("model_stream_unexpected_eof", fields = emptyMap())
                         trySend(StreamEvent.Failed(StreamFailure.StreamError))

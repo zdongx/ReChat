@@ -148,6 +148,9 @@ fun ChatScreen(
     }
     val onSend = remember(viewModel) { { viewModel.onIntent(ChatIntent.Send) } }
     val onStop = remember(viewModel) { { viewModel.onIntent(ChatIntent.StopGeneration) } }
+    val onWebSearchEnabledChange = remember(viewModel) {
+        { enabled: Boolean -> viewModel.onIntent(ChatIntent.SetWebSearchEnabled(enabled)) }
+    }
     val composerState = ComposerUiState(
         inputText = state.inputText,
         inputError = state.inputError,
@@ -204,8 +207,10 @@ fun ChatScreen(
                             .testTag("message_list"),
                         state = listState,
                         contentPadding = PaddingValues(
-                            horizontal = tokens.listContentPadding + 2.dp,
-                            vertical = tokens.listContentPadding + 4.dp,
+                            start = tokens.listContentPadding + 2.dp,
+                            end = tokens.listContentPadding + 2.dp,
+                            top = tokens.listContentPadding + 4.dp,
+                            bottom = tokens.listContentPadding + 8.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(tokens.messageVerticalSpacing),
                     ) {
@@ -232,6 +237,14 @@ fun ChatScreen(
                         onCompact = onCompact,
                     )
                 }
+
+                    if (state.isLoaded && state.conversationId != null) {
+                        ToolToggleBar(
+                            webSearchEnabled = state.webSearchEnabled,
+                            tokens = tokens,
+                            onWebSearchEnabledChange = onWebSearchEnabledChange,
+                        )
+                    }
 
                     ChatComposer(
                         state = composerState,

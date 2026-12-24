@@ -114,4 +114,54 @@ object ChatIcons {
             moveTo(9f, 7f); lineTo(17f, 7f); lineTo(17f, 15f)
         }
     }
+
+    val Check: ImageVector = icon("Check") {
+        stroke(2.4f) {
+            moveTo(5f, 12.5f)
+            lineTo(9.2f, 16.7f)
+            lineTo(19f, 7f)
+        }
+    }
+
+    val ChevronDown: ImageVector = icon("ChevronDown") {
+        stroke(2f) {
+            moveTo(6f, 9f)
+            lineTo(12f, 15f)
+            lineTo(18f, 9f)
+        }
+    }
+
+    val Calculator: ImageVector = icon("Calculator") {
+        stroke(1.8f) {
+            moveTo(7f, 4.5f)
+            lineTo(17f, 4.5f)
+            arcTo(2.5f, 2.5f, 0f, false, true, 19.5f, 7f)
+            lineTo(19.5f, 17f)
+            arcTo(2.5f, 2.5f, 0f, false, true, 17f, 19.5f)
+            lineTo(7f, 19.5f)
+            arcTo(2.5f, 2.5f, 0f, false, true, 4.5f, 17f)
+            lineTo(4.5f, 7f)
+            arcTo(2.5f, 2.5f, 0f, false, true, 7f, 4.5f)
+            close()
+            moveTo(8f, 8.5f); lineTo(16f, 8.5f)
+            moveTo(8f, 12.5f); lineTo(8.1f, 12.5f)
+            moveTo(12f, 12.5f); lineTo(12.1f, 12.5f)
+            moveTo(16f, 12.5f); lineTo(16.1f, 12.5f)
+            moveTo(8f, 16f); lineTo(8.1f, 16f)
+            moveTo(12f, 16f); lineTo(12.1f, 16f)
+            moveTo(16f, 16f); lineTo(16.1f, 16f)
+        }
+    }
+
+    val Clock: ImageVector = icon("Clock") {
+        stroke(1.8f) {
+            moveTo(12f, 4.5f)
+            curveTo(7.9f, 4.5f, 4.5f, 7.9f, 4.5f, 12f)
+            curveTo(4.5f, 16.1f, 7.9f, 19.5f, 12f, 19.5f)
+            curveTo(16.1f, 19.5f, 19.5f, 16.1f, 19.5f, 12f)
+            curveTo(19.5f, 7.9f, 16.1f, 4.5f, 12f, 4.5f)
+            close()
+            moveTo(12f, 8f); lineTo(12f, 12f); lineTo(15f, 14f)
+        }
+    }
 }

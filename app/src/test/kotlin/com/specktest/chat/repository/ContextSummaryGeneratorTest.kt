@@ -11,6 +11,10 @@ import com.specktest.chat.domain.context.TokenEstimator
 import com.specktest.chat.domain.models.Message
 import com.specktest.chat.domain.models.MessageRole
 import com.specktest.chat.domain.models.MessageStatus
+import com.specktest.chat.domain.tasks.TaskPlan
+import com.specktest.chat.domain.tasks.TaskPlanStatus
+import com.specktest.chat.domain.tasks.TaskStatus
+import com.specktest.chat.domain.tasks.TaskStep
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -52,10 +56,58 @@ class ContextSummaryGeneratorTest {
         assertEquals(1, client.callCount)
         val messages = client.lastMessages!!
         assertEquals("system", messages[0].role)
-        assertTrue(messages[0].content.contains("摘要"))
-        val userContent = messages[1].content
+        assertTrue(messages[0].content.orEmpty().contains("摘要"))
+        val userContent = messages[1].content.orEmpty()
         assertTrue(userContent.contains("用户: 用户问题"))
         assertTrue(userContent.contains("AI: AI回答"))
+    }
+
+    @Test
+    fun `task plan step summaries are included in transcript`() = runTest {
+        val client = FakeModelCompletionClient { _, _ -> CompletionResult.Success("摘要") }
+        val assistant = Message(
+            id = 2L,
+            conversationId = 1L,
+            role = MessageRole.ASSISTANT,
+            content = "完成",
+            status = MessageStatus.COMPLETED,
+            createdAt = 2L,
+            updatedAt = 2L,
+            taskPlan = TaskPlan(
+                id = 1L,
+                conversationId = 1L,
+                messageId = 2L,
+                goal = "g",
+                status = TaskPlanStatus.COMPLETED,
+                createdAt = 1L,
+                updatedAt = 1L,
+                steps = listOf(
+                    TaskStep(
+                        id = 1L,
+                        planId = 1L,
+                        conversationId = 1L,
+                        messageId = 2L,
+                        taskKey = "t1",
+                        title = "步骤一",
+                        toolName = "calculator",
+                        argumentsTemplateJson = "{}",
+                        status = TaskStatus.SUCCESS,
+                        resultSummary = "步骤摘要",
+                        stepOrder = 0,
+                    ),
+                ),
+            ),
+        )
+        val result = ContextSummaryGenerator(client).generate(
+            config = config,
+            existingSummary = null,
+            eligibleMessages = listOf(message(1L, "问题"), assistant),
+            policy = policy,
+        )
+        assertTrue(result is SummaryGenerationResult.Success)
+        val userContent = client.lastMessages!![1].content.orEmpty()
+        assertTrue(userContent.contains("[任务:"))
+        assertTrue(userContent.contains("步骤一(SUCCESS: 步骤摘要)"))
     }
 
     @Test
@@ -68,7 +120,7 @@ class ContextSummaryGeneratorTest {
             policy = policy,
         )
         assertTrue(result is SummaryGenerationResult.Success)
-        val userContent = client.lastMessages!![1].content
+        val userContent = client.lastMessages!![1].content.orEmpty()
         assertTrue(userContent.contains("已有摘要"))
         assertTrue(userContent.contains("旧摘要"))
         assertTrue(userContent.contains("新消息"))
@@ -101,13 +153,13 @@ class ContextSummaryGeneratorTest {
         // Every call respects the summary input budget (excluding request framing overhead).
         client.calls.forEach { (_, callMessages) ->
             val total = callMessages.sumOf {
-                TokenEstimator.estimateText(it.content) + policy.messageOverheadTokens
+                TokenEstimator.estimateText(it.content.orEmpty()) + policy.messageOverheadTokens
             }
             assertTrue("call estimate=$total budget=${policy.summaryInputBudget}", total <= policy.summaryInputBudget)
         }
         // Later chunk calls include the previously accumulated summary.
-        assertTrue(client.calls.last().second[1].content.contains("已有摘要"))
-        assertTrue(client.calls.last().second[1].content.contains("摘要-1"))
+        assertTrue(client.calls.last().second[1].content.orEmpty().contains("已有摘要"))
+        assertTrue(client.calls.last().second[1].content.orEmpty().contains("摘要-1"))
     }
 
     @Test
@@ -120,9 +172,9 @@ class ContextSummaryGeneratorTest {
             policy = policy,
         )
         assertTrue(result is SummaryGenerationResult.Success)
-        val userContent = client.lastMessages!![1].content
+        val userContent = client.lastMessages!![1].content.orEmpty()
         assertTrue(userContent.contains("…"))
-        val total = client.lastMessages!!.sumOf { TokenEstimator.estimateText(it.content) + policy.messageOverheadTokens }
+        val total = client.lastMessages!!.sumOf { TokenEstimator.estimateText(it.content.orEmpty()) + policy.messageOverheadTokens }
         assertTrue(total <= policy.summaryInputBudget)
     }
 
@@ -165,5 +217,42 @@ class ContextSummaryGeneratorTest {
             policy = policy.copy(summaryTimeoutMs = 100),
         )
         assertEquals(SummaryGenerationResult.Failure(StreamFailure.Timeout), result)
+    }
+
+    @Test
+    fun `tool invocation summary is included without raw long content`() = runTest {
+        val client = FakeModelCompletionClient { _, _ -> CompletionResult.Success("摘要") }
+        val toolMessage = message(5L, "最终回答").copy(
+            role = com.specktest.chat.domain.models.MessageRole.ASSISTANT,
+            toolInvocations = listOf(
+                com.specktest.chat.domain.models.ToolInvocation(
+                    id = 1L,
+                    conversationId = 1L,
+                    messageId = 5L,
+                    callId = "call_1",
+                    toolName = "calculator",
+                    argumentsJson = "{\"expression\":\"1+1\"}",
+                    status = com.specktest.chat.domain.models.ToolInvocationStatus.SUCCESS,
+                    resultContent = "很长的原始结果".repeat(100),
+                    resultSummary = "1+1=2",
+                    stepIndex = 0,
+                    callOrder = 0,
+                    createdAt = 1L,
+                    updatedAt = 1L,
+                ),
+            ),
+        )
+        ContextSummaryGenerator(client).generate(
+            config = config,
+            existingSummary = null,
+            eligibleMessages = listOf(toolMessage),
+            policy = policy,
+        )
+        val userContent = client.lastMessages!![1].content.orEmpty()
+        assertTrue(userContent.contains("工具"))
+        assertTrue(userContent.contains("calculator"))
+        assertTrue(userContent.contains("1+1=2"))
+        assertTrue(userContent.contains("最终回答"))
+        assertTrue(!userContent.contains("很长的原始结果".repeat(10)))
     }
 }

@@ -5,6 +5,7 @@ import com.specktest.chat.domain.models.ContextUsage
 import com.specktest.chat.domain.models.Conversation
 import com.specktest.chat.domain.models.Message
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 data class SendMessageResult(
     val userMessage: Message,
@@ -57,4 +58,8 @@ interface ChatRepository {
     fun observeContextUsage(conversationId: Long): Flow<ContextUsage>
 
     suspend fun compactContext(conversationId: Long): ManualCompactionOutcome
+
+    fun observeWebSearchEnabled(): Flow<Boolean> = flowOf(false)
+
+    suspend fun setWebSearchEnabled(enabled: Boolean) = Unit
 }

@@ -109,4 +109,40 @@ class SseParserTest {
         val error = runCatching { parser.onLine("") }.exceptionOrNull()
         assertTrue(error is SseParseException)
     }
+
+    @Test
+    fun `tool call delta fragments are decoded`() {
+        val parser = SseParser()
+        parser.onLine("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\"}}]}}]}")
+        val payloads = parser.onLine("")
+        assertEquals(
+            listOf(SsePayload.ToolCallDelta(0, "call_1", "web_search", "{\"query\":")),
+            payloads,
+        )
+    }
+
+    @Test
+    fun `tool call argument fragment without id or name is decoded`() {
+        val parser = SseParser()
+        parser.onLine("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"南京\\\"}\"}}]}}]}")
+        val payloads = parser.onLine("")
+        assertEquals(listOf(SsePayload.ToolCallDelta(0, null, null, "\"南京\"}")), payloads)
+    }
+
+    @Test
+    fun `finish reason tool calls is emitted`() {
+        val parser = SseParser()
+        parser.onLine("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}")
+        assertEquals(listOf(SsePayload.Finish("tool_calls")), parser.onLine(""))
+    }
+
+    @Test
+    fun `content and tool_calls finish reason in one event produce both payloads in order`() {
+        val parser = SseParser()
+        parser.onLine("data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"tool_calls\"}]}")
+        assertEquals(
+            listOf(SsePayload.Content("done"), SsePayload.Finish("tool_calls")),
+            parser.onLine(""),
+        )
+    }
 }

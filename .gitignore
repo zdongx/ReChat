@@ -1,6 +1,9 @@
 # Local machine configuration & secrets
 local.properties
 
+# Local design files (not committed)
+design/
+
 # Gradle
 .gradle/
 build/

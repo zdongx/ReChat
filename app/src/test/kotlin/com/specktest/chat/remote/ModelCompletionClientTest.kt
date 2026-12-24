@@ -5,7 +5,9 @@ import com.specktest.chat.config.ModelConfig
 import com.specktest.chat.data.remote.ChatMessageDto
 import com.specktest.chat.data.remote.CompletionResult
 import com.specktest.chat.data.remote.ModelApiService
+import com.specktest.chat.data.remote.FunctionDefinitionDto
 import com.specktest.chat.data.remote.OpenAiCompatModelCompletionClient
+import com.specktest.chat.data.remote.ToolDefinitionDto
 import com.specktest.chat.domain.StreamFailure
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -20,6 +22,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Retrofit
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.concurrent.TimeUnit
 
 class ModelCompletionClientTest {
@@ -204,6 +208,78 @@ class ModelCompletionClientTest {
             job.cancelAndJoin()
             assertTrue(cancelled)
             assertTrue(result == null)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+
+    @Test
+    fun `completeWithTools sends tools and parses tool call response`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"choices":[{"index":0,"message":{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"submit_task_plan","arguments":"{\"tasks\":[]}"}}]}}]}""",
+                ),
+        )
+        server.start()
+        try {
+            val client = createClient(server)
+            val tools = listOf(
+                ToolDefinitionDto(
+                    function = FunctionDefinitionDto(
+                        name = "submit_task_plan",
+                        description = "plan",
+                        parameters = buildJsonObject { put("type", "object") },
+                    ),
+                ),
+            )
+            val toolChoice = buildJsonObject {
+                put("type", "function")
+                put("function", buildJsonObject { put("name", "submit_task_plan") })
+            }
+            val result = client.completeWithTools(
+                config(server),
+                listOf(ChatMessageDto("user", "hi")),
+                tools,
+                toolChoice,
+            ) as CompletionResult.Success
+            assertEquals("submit_task_plan", result.toolCalls.single().function.name)
+            assertEquals("{\"tasks\":[]}", result.toolCalls.single().function.arguments)
+            val body = server.takeRequest().body.readUtf8()
+            assertTrue(body.contains("\"tool_choice\""))
+            assertTrue(body.contains("\"submit_task_plan\""))
+            assertTrue(body.contains("\"tools\""))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `http 400 with tools maps to ToolUnsupported`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"tools not supported"}"""))
+        server.start()
+        try {
+            val tools = listOf(
+                ToolDefinitionDto(
+                    function = FunctionDefinitionDto(
+                        name = "submit_task_plan",
+                        description = "plan",
+                        parameters = buildJsonObject { put("type", "object") },
+                    ),
+                ),
+            )
+            val result = createClient(server).completeWithTools(
+                config(server),
+                listOf(ChatMessageDto("user", "hi")),
+                tools,
+                null,
+            )
+            assertEquals(CompletionResult.Failed(StreamFailure.ToolUnsupported), result)
         } finally {
             server.shutdown()
         }
