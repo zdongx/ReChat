@@ -31,17 +31,13 @@ Function Calling 工具调用（内置当前时间/计算器，外部联网能�
 
 ## 界面截图
 
-| 空会话欢迎页（品牌小标与建议问题） | 发送中（流式等待与停止按钮） |
-|---|---|
-| ![空会话欢迎页](screenshot/empty_page.png) | ![发送中](screenshot/send_message.png) |
+| 空会话欢迎页（品牌小标与建议问题） | 发送中（流式等待与停止按钮） | 对话页（品牌蓝卡片、Markdown 排版与上下文胶囊） |
+|---|---|---|
+| ![空会话欢迎页](screenshot/empty_page.png) | ![发送中](screenshot/send_message.png) | ![对话页](screenshot/home_page.png) |
 
-| 对话页（品牌蓝卡片、Markdown 排版与上下文胶囊） | 历史会话抽屉（整屏对齐、搜索、分组与时间） |
-|---|---|
-| ![对话页](screenshot/home_page.png) | ![历史会话面板](screenshot/recent_history.png) |
-
-| 任务编排与工具步骤（任务1/任务2、工具信息合并、来源按需展开） | 说明 |
-|---|---|
-| ![任务编排与工具步骤](screenshot/support_task.png) | 任务计划默认收起，展开后按“任务1/任务2”展示步骤并合并工具名称、依赖、状态与结果摘要；来源按需展开，最终回答优先展示。 |
+| 历史会话抽屉（整屏对齐、搜索、分组与时间） | 任务编排与工具步骤（任务1/任务2、工具信息合并、来源按需展开） |  |
+|---|---|---|
+| ![历史会话面板](screenshot/recent_history.png) | ![任务编排与工具步骤](screenshot/support_task.png) |  |
 
 ## 技术栈
 
