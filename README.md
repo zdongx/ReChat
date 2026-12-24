@@ -98,23 +98,14 @@ MODEL_CONTEXT_WINDOW=32768
 
 ### 配置联网搜索（Tavily，2026-12-24 更新）
 
-`web_search` 需要配置 Tavily 搜索服务（**Key 仅放 `local.properties` 或环境变量，`local.properties` 已被 `.gitignore` 忽略，不要提交仓库**）：
+开发阶段在 `local.properties` 中配置 Tavily Key：
 
 ```properties
-# 默认使用 Tavily 兼容接口；可留空使用默认地址 https://api.tavily.com/
-SEARCH_API_BASE_URL=https://api.tavily.com/
-# 推荐在 local.properties 配置 TAVILY_API_KEY；也支持 SEARCH_API_KEY 或同名环境变量 TAVILY_API_KEY
 TAVILY_API_KEY=<你的 Tavily API Key>
 ```
 
-配置优先级：`SEARCH_API_KEY`（local.properties）优先，其次 `TAVILY_API_KEY`（local.properties），再回退环境变量 `SEARCH_API_KEY` / `TAVILY_API_KEY`。
-
-- **本地工具与模型自主判断**：`current_time`、`calculator` 不需要用户开关，模型会自动判断是否调用；对话页不再提供“工具”按钮，旧版本保存的工具关闭偏好会被忽略且不要求数据迁移。
-- **联网搜索开关**：底部“联网搜索”开关默认关闭并持久化。关闭时不向规划器/模型提供 `web_search`，不发起外部搜索请求、不消耗搜索额度；开启后网页搜索才参与模型自主规划与调用。
-- **当前能力范围**：Function Calling 的外部联网工具目前仅支持联网搜索（Tavily）；拖拽/文件/其他垂类 API 不在当前范围内。
-- 使用任务规划与工具调用需要所选模型/接口支持 OpenAI 兼容 `tools` 协议；模型/接口不支持或计划非法时自动降级为既有工具循环或给出可读失败，不会静默丢失消息或无限循环。
-- 若开启“联网搜索”但未配置 Tavily Key 或调用失败，会返回可读错误（如“搜索服务未配置”），不影响当前时间/计算器等本地工具与普通对话。
-- 任务计划结果与工具结果都按不可信资料回传模型；日志只记录脱敏的任务/工具元数据（如 `planId`、`taskId`、`toolName`、状态与耗时），不记录用户对话、任务目标/参数、结果、网页内容或 API Key。
+- Key 仅用于本地开发调试，会随 Debug 构建注入应用；正式发布应改为后端代理持钥。
+- 当前能力范围：Function Calling 的外部联网工具目前仅支持联网搜索（Tavily）；拖拽/文件/其他垂类 API 不在当前范围内。
 
 ## 构建与运行
 
