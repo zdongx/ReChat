@@ -31,13 +31,28 @@ Function Calling 工具调用（内置当前时间/计算器，外部联网能�
 
 ## 界面截图
 
-| 空会话欢迎页（品牌小标与建议问题） | 发送中（流式等待与停止按钮） | 对话页（品牌蓝卡片、Markdown 排版与上下文胶囊） |
-|---|---|---|
-| ![空会话欢迎页](screenshot/empty_page.png) | ![发送中](screenshot/send_message.png) | ![对话页](screenshot/home_page.png) |
-
-| 历史会话抽屉（整屏对齐、搜索、分组与时间） | 任务编排与工具步骤（任务1/任务2、工具信息合并、来源按需展开） |  |
-|---|---|---|
-| ![历史会话面板](screenshot/recent_history.png) | ![任务编排与工具步骤](screenshot/support_task.png) |  |
+<table>
+  <tr>
+    <td width="33%" align="center"><b>空会话欢迎页（品牌小标与建议问题）</b></td>
+    <td width="33%" align="center"><b>发送中（流式等待与停止按钮）</b></td>
+    <td width="33%" align="center"><b>对话页（品牌蓝卡片、Markdown 排版与上下文胶囊）</b></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="screenshot/empty_page.png" width="100%" alt="空会话欢迎页"></td>
+    <td width="33%"><img src="screenshot/send_message.png" width="100%" alt="发送中"></td>
+    <td width="33%"><img src="screenshot/home_page.png" width="100%" alt="对话页"></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><b>历史会话抽屉（整屏对齐、搜索、分组与时间）</b></td>
+    <td width="33%" align="center"><b>任务编排与工具步骤（任务1/任务2、工具信息合并、来源按需展开）</b></td>
+    <td width="33%"></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="screenshot/recent_history.png" width="100%" alt="历史会话面板"></td>
+    <td width="33%"><img src="screenshot/support_task.png" width="100%" alt="任务编排与工具步骤"></td>
+    <td width="33%"></td>
+  </tr>
+</table>
 
 ## 技术栈
 
