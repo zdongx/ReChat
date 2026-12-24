@@ -156,7 +156,6 @@ specs/               # Spec Kit 规格、计划、任务与契约文档
 - Debug 构建会将 API Key 写入 `BuildConfig` 并打包进 APK；公开分发或正式发布前应改为由后端
   代理持有密钥。
 - 对话内容仅保存在设备本地 Room 数据库中，不进行云端同步。
-- 提交到 GitHub 前请确认 `local.properties`、真实 API Key、`design/` 本地设计稿、个人隐私截图/对话数据未被纳入版本控制；`.gitignore` 已忽略 `local.properties` 与 `design/`，日志只保留脱敏元数据。
 - 开启“联网搜索”会将搜索关键词发送到所配置的 Tavily 服务；如请求涉及隐私内容，请保持该开关关闭或自行评估后使用。
 
 ## License
